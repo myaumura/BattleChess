@@ -19,6 +19,7 @@ void require(bool ok, const std::string &what);
 Texture createTexture(SDL_Renderer *, SDL_Surface *);
 Texture loadTexture(SDL_Renderer *, const fs::path &);
 Cursor loadCursor(const fs::path &);
+bool showLaunchScreen(SDL_Renderer *, const fs::path &assets);
 std::vector<Texture> loadPieceTextures(SDL_Renderer *, const fs::path &, const OriginalShape *,
                                        int count);
 void setGrayscale(SDL_Renderer *, int gray);

@@ -75,13 +75,9 @@ int runApplication(int argc, char **argv) {
     require(SDL_SetRenderLogicalPresentation(rendererPtr, logicalWidth, logicalHeight,
                                              SDL_LOGICAL_PRESENTATION_LETTERBOX),
             "Logical coordinates");
-    if (!options.smoke && !options.animationCheck && !options.modemCheck) {
-        auto title = loadTexture(rendererPtr, assets / "external_graphics/screens/title.png");
-        setGrayscale(rendererPtr, 255);
-        require(SDL_RenderClear(rendererPtr), "Title clear");
-        drawTexture(rendererPtr, title.get(), 0, 20, 512, 330);
-        require(SDL_RenderPresent(rendererPtr), "Title");
-    }
+    if (!options.smoke && !options.animationCheck && !options.modemCheck &&
+        !showLaunchScreen(rendererPtr, assets))
+        return 0;
     GameTextures textures(rendererPtr, assets, options.check);
     // Original initialized DATA 0xffd14; book, search and fades share one stream.
     uint32_t randomState = 1;

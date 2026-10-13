@@ -14,6 +14,7 @@ Status recorded **2026-10-03**. The project targets the 1991 Macintosh release o
 | Thinking time | Recovered fixed-level budgets, custom-minute entry and search-stop handling | Boundary checks and native UI smoke pass |
 | Undo and replay | Native position snapshots and replay within the current session | Native checks pass; the original save format does not preserve session history |
 | Rendering | Perspective and flat boards, original shape selection, anchors, hit testing, layering and two-bit side recoloring | Initial scene has a scoped original capture comparison; full UI parity remains open |
+| Launch screen | Recovered title artwork at native pixel size, visible for at least 1.5 seconds before automatic entry into the game; startup handles close and quit shortcuts | Saved software-render pixels and event handling checked; minimum duration is a native choice, not measured original timing |
 | Movement and combat | Recovered movement/combat graphs, turns, knight obstacles, rook transformations, fades, castling/en-passant submoves, promotion order and checkmate capture | 113 native animation scenarios pass; original timing/audio/choreography comparison remains open |
 | Animation data | 646 recovered sequences and 6,824 cumulative frames supported by the external pack | Saved pixels and regenerated data were checked; asset recovery does not prove every live call path |
 | Menus and dialogs | Macintosh-style menu tracking, recovered alerts/dialog resources, About rendering, player/view settings and button-release handling | Native resource/UI checks pass; complete window, menu, pressed and disabled appearance needs original captures |
@@ -29,8 +30,8 @@ Original graphics, sound, fonts, resource tables, archives and disk images are n
 
 | Target | Recorded result | Remaining platform validation |
 |---|---|---|
-| macOS core | Current source-only isolation build: 17/17 tests with ASan/UBSan on 2026-10-03, including a stale app-cache regression | Broader compiler/architecture coverage |
-| macOS application | Current app build: 23/23 C/C++ tests with ASan/UBSan on 2026-10-03; native smoke and 113 animation scenarios included. Actual-host serial checks are retained in the reverse workspace | Manual desktop/file-picker/audio checks and full original-runtime parity |
+| macOS core | Core-only build: 17/17 tests with ASan/UBSan on 2026-10-11 | Broader compiler/architecture coverage |
+| macOS application | App build: 25/25 C/C++ tests with ASan/UBSan on 2026-10-11; launch-screen pixels/quit paths, native smoke and 113 animation scenarios included. Actual-host serial checks are retained in the reverse workspace | Manual desktop/file-picker/audio checks and full original-runtime parity |
 | Linux | Earlier recovery milestone passed 29 tests, X11/Xvfb smoke and 113 animation scenarios on 2026-10-02 with Ubuntu, GCC and SDL3 | Repeat against the current root layout and external-data build; historical test counts include recovery checks now kept separately |
 | Other Unix systems | POSIX-oriented source and CMake setup are present | No current execution result recorded |
 | Original Macintosh game | A saved initial-scene comparison matched 163,370 visible content pixels at 2×, excluding the original cursor | Stable completed gameplay reference sessions, About investigation, decisions, timing/audio and interoperability |

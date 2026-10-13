@@ -109,6 +109,13 @@ if(BUILD_TESTING)
         target_link_libraries(cursor_check PRIVATE presentation SDL3::SDL3)
         add_test(NAME cursor_resources COMMAND cursor_check "${BC_DATA_DIR}")
         set_tests_properties(cursor_resources PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+        add_executable(launch_screen_check tests/LaunchScreenCheck.cpp src/SDLHelpers.cpp
+                       src/MacBitmapFont.cpp)
+        target_include_directories(launch_screen_check PRIVATE src)
+        target_link_libraries(launch_screen_check PRIVATE presentation SDL3::SDL3)
+        add_test(NAME launch_screen COMMAND launch_screen_check "${BC_DATA_DIR}"
+                 "${CMAKE_CURRENT_BINARY_DIR}/launch.png")
+        set_tests_properties(launch_screen PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
         add_executable(presentation_check tests/presentation_check.cpp)
         target_link_libraries(presentation_check PRIVATE presentation)
         add_test(NAME presentation_recovery COMMAND presentation_check)
