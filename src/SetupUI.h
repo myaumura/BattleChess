@@ -17,7 +17,7 @@ struct SetupUI {
     /* Caller presents original Clear Board confirmation before invoking clear. */
     void clear();
     void restore();
-    const char *done(BCGame &game);
+    const char *done(game::BCGame &game);
 
   private:
     void clickBoardSquare(int engineSquare);

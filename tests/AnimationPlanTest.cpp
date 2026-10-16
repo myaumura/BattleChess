@@ -56,15 +56,15 @@ int main(void) {
                     board[ds(to)] = (uint8_t)display[captured];
                     assert(animationPlan::build(
                         &p, board,
-                        BCMove{static_cast<uint16_t>(to), static_cast<uint16_t>(from), 0,
-                               static_cast<uint8_t>(piece), static_cast<uint8_t>(captured)}));
+                        game::BCMove{static_cast<uint16_t>(to), static_cast<uint16_t>(from), 0,
+                                     static_cast<uint8_t>(piece), static_cast<uint8_t>(captured)}));
                     graph(&p);
                     cases++;
                 }
             }
     memset(board, 0, 64);
     board[ds(0x14)] = 4 | 64;
-    assert(animationPlan::build(&p, board, BCMove{0x34, 0x14, 0, 6, 0}));
+    assert(animationPlan::build(&p, board, game::BCMove{0x34, 0x14, 0, 6, 0}));
     assert(p.count == 5);
     const unsigned types[5] = {2, 1, 1, 2, 3},
                    destinations[5] = {0, ds(0x24), ds(0x34), 0, ds(0x34)};
@@ -73,13 +73,13 @@ int main(void) {
         assert(p.nodes[i].source == ds(0x14) && p.nodes[i].parallel == 255);
         assert(p.nodes[i].next == (i == 4 ? 255 : i + 1));
     }
-    BCMove moves[2];
-    assert(animationPlan::splitMove(BCMove{6, 4, 1, 1, 0}, moves) == 2);
+    game::BCMove moves[2];
+    assert(animationPlan::splitMove(game::BCMove{6, 4, 1, 1, 0}, moves) == 2);
     assert(moves[1].from == 7 && moves[1].to == 5 && moves[1].piece == 3);
-    assert(animationPlan::splitMove(BCMove{0x53, 0x44, 1, 6, 0}, moves) == 2);
+    assert(animationPlan::splitMove(game::BCMove{0x53, 0x44, 1, 6, 0}, moves) == 2);
     assert(moves[0].to == 0x43 && moves[0].from == 0x44 && moves[0].captured == 6);
     assert(moves[1].from == 0x43 && moves[1].to == 0x53);
-    assert(animationPlan::splitMove(BCMove{0x70, 0x60, 1, 2, 0}, moves) == 1 &&
+    assert(animationPlan::splitMove(game::BCMove{0x70, 0x60, 1, 2, 0}, moves) == 1 &&
            moves[0].piece == 6);
     printf("animation plan graph checks: %u cases\n", cases);
 }

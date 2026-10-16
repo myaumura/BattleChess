@@ -25,8 +25,8 @@ namespace search {
     };
 
     struct BCSearchResult {
-        BCMove move;
-        BCMove variation[24];
+        game::BCMove move;
+        game::BCMove variation[24];
         int16_t score;
         unsigned depth;
         uint64_t candidates;
@@ -35,7 +35,7 @@ namespace search {
 
     /* FINDMOVE 0x160b4 and its original selective search. Does not mutate game.
      * Clock/poll callbacks may be NULL for deterministic depth-limited checks. */
-    int find(const BCGame *game, const BCSearchLimits *limits, uint32_t *randomState,
+    int find(const game::BCGame *game, const BCSearchLimits *limits, uint32_t *randomState,
              BCSearchResult *result);
 } // namespace search
 

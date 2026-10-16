@@ -56,7 +56,7 @@ namespace {
 
     void checkDoneRejectsInvalidBoard() {
         auto ui = makeInitialSetup();
-        BCGame game{};
+        game::BCGame game{};
         game.position = ui.position;
         game.historyCount = 4;
         assert(!ui.click(0, 0, 0));
@@ -69,7 +69,7 @@ namespace {
     void checkDoneCommitsValidBoard() {
         auto ui = makeInitialSetup();
         const uint8_t initialSide = ui.position.side;
-        BCGame game{};
+        game::BCGame game{};
         game.historyCount = 4;
         ui.clear();
         ui.restore();

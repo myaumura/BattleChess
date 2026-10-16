@@ -24,8 +24,8 @@ class ComputerPlayer {
     /* Native lifetime guard; no original entry point. Finish the worker before
      * destroying the cancellation flag or any state it can still read. */
     ~ComputerPlayer();
-    void start(const BCGame &game, const std::vector<BCGame> &pastPositions, bool bookEligible,
-               unsigned level, int32_t seconds, bool hint);
+    void start(const game::BCGame &game, const std::vector<game::BCGame> &pastPositions,
+               bool bookEligible, unsigned level, int32_t seconds, bool hint);
 
     /* Nonblocking handoff; consuming a result publishes its advanced RNG state. */
     std::optional<ComputerResult> takeResult();

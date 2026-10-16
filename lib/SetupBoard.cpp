@@ -43,14 +43,14 @@ namespace setupBoard {
                 return "Pawns in final rank.";
         Position rebuilt = *position;
         calculate_piece_lists(&rebuilt);
-        if (bcGameAttacks(&rebuilt, position->side, kingSquare[position->side ^ 1]))
+        if (game::attacks(&rebuilt, position->side, kingSquare[position->side ^ 1]))
             return position->side ? "White is in Check." : "Black is in Check.";
         return nullptr;
     }
 
     /* Original: FUN_000070ce, file offset 0x70ce.
      * Purpose: Commit a valid setup, rebuild piece lists, and clear native move history. */
-    int commit(BCGame *game, const Position *position) {
+    int commit(game::BCGame *game, const Position *position) {
         if (!game || validate(position))
             return 0;
         Position rebuilt = *position;

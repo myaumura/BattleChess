@@ -3,14 +3,14 @@
 
 /* Original: REPEATMO, file offset 0xc60c.
  * Purpose: Identify moves that do not break the original repetition chain. */
-bool adjudication::repeatMove(BCMove move) {
+bool adjudication::repeatMove(game::BCMove move) {
     return !move.special && !move.captured && move.piece != 6 && move.piece != 0;
 }
 
 namespace {
     /* Native helper extracted from REPETITI (file offset 0xc6bc).
      * Purpose: Skip tracing a piece that moves again on a later same-side ply. */
-    bool pieceMovedLater(const BCMove *history, int current, int end) {
+    bool pieceMovedLater(const game::BCMove *history, int current, int end) {
         unsigned destination = history[current].to;
         for (int later = current + 2; later < end; later += 2) {
             if (history[later].from == destination) {
@@ -22,7 +22,8 @@ namespace {
 
     /* Native helper extracted from REPETITI (file offset 0xc6bc).
      * Purpose: Trace a piece back to the candidate cycle, or return -1 at the history barrier. */
-    int findPieceCycle(const BCMove *history, int current, int historyStart, int candidateStart) {
+    int findPieceCycle(const game::BCMove *history, int current, int historyStart,
+                       int candidateStart) {
         unsigned destination = history[current].to;
         unsigned source = history[current].from;
         int earlier = current;
@@ -44,7 +45,7 @@ namespace adjudication {
 
     /* Original: FIFTYMOV, file offset 0xc670.
      * Purpose: Count consecutive reversible moves in retained history. */
-    int fiftyMoves(const BCGame &game) {
+    int fiftyMoves(const game::BCGame &game) {
         int count = 0;
         for (auto i = game.historyCount; i && repeatMove(game.history[i - 1]); --i) {
             ++count;
@@ -56,8 +57,8 @@ namespace adjudication {
      * Purpose: Count repeated move chains with the original boundary rules.
      * C6BC..C8EA: the current slot is history[count-1]; historyStart == 0 represents
      * the zero-piece sentinel. Keep the move-chain test, not a position/rights hash. */
-    int repetitions(const BCGame &game, bool searchOnly) {
-        const BCMove *history = game.history;
+    int repetitions(const game::BCGame &game, bool searchOnly) {
+        const game::BCMove *history = game.history;
         int repeats = 1;
         int intervalEnd = static_cast<int>(game.historyCount);
         int candidateStart = intervalEnd - 4;
@@ -103,10 +104,10 @@ namespace adjudication {
     /* Native helper (no direct original address).
      * Purpose: Classify legal-move availability and check; combines FUN_00007128 (file offset
      * 0x7128) and DOCHECKM (0x716a). */
-    Outcome adjudicate(const BCGame &game) {
-        std::array<BCMove, BC_GAME_MOVE_CAPACITY> moves;
-        bool inCheck = bcGameInCheck(&game);
-        if (!bcGameLegalMoves(&game, moves.data())) {
+    Outcome adjudicate(const game::BCGame &game) {
+        std::array<game::BCMove, game::BC_GAME_MOVE_CAPACITY> moves;
+        bool inCheck = game::inCheck(&game);
+        if (!game::legalMoves(&game, moves.data())) {
             return inCheck ? Outcome::checkmate : Outcome::stalemate;
         }
         return inCheck ? Outcome::check : Outcome::ongoing;
@@ -114,7 +115,7 @@ namespace adjudication {
 
     /* Original: RETURNAN, file offset 0x5c38.
      * Purpose: Apply its equal-player-mode resignation gate after a computer move. */
-    unsigned computerResignation(const BCGame &game, int totalPlies, int score) {
+    unsigned computerResignation(const game::BCGame &game, int totalPlies, int score) {
         if (totalPlies < 120 && fiftyMoves(game) < 100 && repetitions(game, false) < 3 &&
             score > -0x880) {
             return 0;

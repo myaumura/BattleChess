@@ -4,15 +4,15 @@
 /* Native session initializer; no direct original entry point. Start from
  * RESETGAM (file offset 0x5724) with empty undo/presentation state. */
 GameSession::GameSession() {
-    bcGameInit(&game);
+    game::init(&game);
 }
 
 /* Native move coordinator; related to CHECKOPT at file offset 0x58bc.
  * Keep an undo snapshot and stage presentation only after a legal move commits. */
-bool GameSession::apply(BCMove move, bool animate, bool computerMove) {
-    BCGame before = game;
+bool GameSession::apply(game::BCMove move, bool animate, bool computerMove) {
+    game::BCGame before = game;
     bool committed =
-        computerMove ? bcGameCommitSearchMove(&game, move) : bcGameApply(&game, move, nullptr);
+        computerMove ? game::commitSearchMove(&game, move) : game::apply(&game, move, nullptr);
     if (committed) {
         computerRequested = false;
         endingAnnounced = false;
@@ -35,9 +35,9 @@ void GameSession::click(int display) {
         return;
     int square = presentation::displayToEngine(display);
     if (selected >= 0) {
-        BCMove moves[80];
-        auto moveCount = bcGameLegalMoves(&game, moves);
-        std::vector<BCMove> matching;
+        game::BCMove moves[80];
+        auto moveCount = game::legalMoves(&game, moves);
+        std::vector<game::BCMove> matching;
         for (size_t i = 0; i < moveCount; ++i)
             if (moves[i].from == selected && moves[i].to == square)
                 matching.push_back(moves[i]);
@@ -49,7 +49,7 @@ void GameSession::click(int display) {
             selected = -1;
             promotion = matching;
             animationBefore = game.position;
-            BCMove pawn = matching[0];
+            game::BCMove pawn = matching[0];
             pawn.piece = 6;
             pawn.special = 0;
             pending = pawn;

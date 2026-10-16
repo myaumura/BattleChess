@@ -7,9 +7,9 @@
 
 /* Native session: committed positions, undo/replay history and pending presentation. */
 struct GameSession {
-    BCGame game {};
-    std::vector<BCGame> past, future;
-    std::vector<BCMove> promotion;
+    game::BCGame game{};
+    std::vector<game::BCGame> past, future;
+    std::vector<game::BCMove> promotion;
     int selected = -1;
     bool mateAnimationDone = false;
     bool endingAnnounced = false;
@@ -17,10 +17,10 @@ struct GameSession {
     bool computerRequested = false;
     bool bookEligible = true;
     bool pendingSent = false;
-    std::optional<BCMove> pending;
-    Position animationBefore {};
+    std::optional<game::BCMove> pending;
+    Position animationBefore{};
     GameSession();
-    bool apply(BCMove move, bool animate = true, bool computerMove = false);
+    bool apply(game::BCMove move, bool animate = true, bool computerMove = false);
     void click(int display);
     void undo();
     void replay();

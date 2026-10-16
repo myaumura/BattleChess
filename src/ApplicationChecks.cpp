@@ -36,7 +36,7 @@ namespace {
         unsigned cases = 0;
         Position position{};
 
-        void exerciseMove(const Position &position, BCMove move, bool flat);
+        void exerciseMove(const Position &position, game::BCMove move, bool flat);
         void checkPawnMovement();
         void checkCapturePairs();
         void checkPieceDirections();
@@ -46,7 +46,7 @@ namespace {
 
     /* Native integration check; no original address. Drive a real recovered
      * animation to completion and reject stalled graphs or a lost mover. */
-    void AnimationChecks::exerciseMove(const Position &position, BCMove move, bool flat) {
+    void AnimationChecks::exerciseMove(const Position &position, game::BCMove move, bool flat) {
         animation.begin(position, move, flat);
         unsigned ticks = 0;
         while (animation.busy() && ticks++ < kMaxAnimationTicks) {
@@ -158,12 +158,12 @@ namespace {
 
     void AnimationChecks::checkKnightMoves() {
         reset_board(&position);
-        for (BCMove move : std::initializer_list<BCMove>{{0x20, 1, 0, 5, 0},
-                                                         {0x22, 1, 0, 5, 0},
-                                                         {0x25, 6, 0, 5, 0},
-                                                         {0x27, 6, 0, 5, 0},
-                                                         {0x50, 0x71, 0, 5, 0},
-                                                         {0x52, 0x71, 0, 5, 0}})
+        for (game::BCMove move : std::initializer_list<game::BCMove>{{0x20, 1, 0, 5, 0},
+                                                                     {0x22, 1, 0, 5, 0},
+                                                                     {0x25, 6, 0, 5, 0},
+                                                                     {0x27, 6, 0, 5, 0},
+                                                                     {0x50, 0x71, 0, 5, 0},
+                                                                     {0x52, 0x71, 0, 5, 0}})
             exerciseMove(position, move, false);
     }
 
@@ -308,7 +308,7 @@ void Application::checkCustomCursors() {
     render();
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
 
-    session.pending = BCMove{};
+    session.pending = game::BCMove{};
     render();
     SDL_Cursor *movingCursor = SDL_GetCursor();
     assert(movingCursor == blockedCursor.get());
@@ -321,18 +321,18 @@ void Application::checkCustomCursors() {
     insert_piece(&session.game.position, 1, 1, 0x77);
     insert_piece(&session.game.position, 3, 1, 0x64);
     calculate_piece_lists(&session.game.position);
-    assert(bcGameInCheck(&session.game));
+    assert(game::inCheck(&session.game));
     render();
     SDL_Cursor *checkedCursor = SDL_GetCursor();
     assert(checkedCursor == this->checkedCursor.get());
     assert(checkedCursor != SDL_GetDefaultCursor());
     assert(checkedCursor != movingCursor);
-    session.pending = BCMove{};
+    session.pending = game::BCMove{};
     render();
     assert(SDL_GetCursor() == movingCursor);
 
     session.pending.reset();
-    assert(bcGameInCheck(&session.game));
+    assert(game::inCheck(&session.game));
     computer.start(session.game, session.past, false, 0, 1, true);
     render();
     assert(SDL_GetCursor() == thinkingCursor.get());

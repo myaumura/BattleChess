@@ -6,7 +6,7 @@ int main(void) {
     Position p = {};
     reset_board(&p);
     assert(!setupBoard::validate(&p));
-    BCGame g = {};
+    game::BCGame g = {};
     g.historyCount = 4;
     assert(setupBoard::commit(&g, &p) && g.historyCount == 0);
     p.board[4].piece = 0;

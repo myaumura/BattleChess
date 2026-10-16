@@ -49,9 +49,9 @@ class Application {
 
     bool flat;
     bool autoAnswer = false, waitingForRemoteEnd = false;
-    std::vector<BCMove> remotePromotion;
+    std::vector<game::BCMove> remotePromotion;
     uint8_t remotePromotionPiece = 0;
-    std::optional<BCMove> hint;
+    std::optional<game::BCMove> hint;
     Uint64 hintStarted = 0;
     unsigned computerEnding = 0;
     int menu = -1, menuItem = -1, speedMenuItem = -1;
@@ -111,7 +111,7 @@ class Application {
     // Turn scheduling and remote play (ApplicationGame.cpp).
     void sendBoard();
     void resetGame();
-    void sendMove(BCMove, unsigned movingSide);
+    void sendMove(game::BCMove, unsigned movingSide);
     void syncAnimation();
     void sendEnding();
     void finishTurn();

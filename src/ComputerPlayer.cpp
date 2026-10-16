@@ -7,7 +7,7 @@
 namespace {
     /* Native record comparison; related to EQMOVE, file offset 0x4c4c.
      * Keep every original move field when resolving opening-book ordinals. */
-    bool sameMove(BCMove left, BCMove right) {
+    bool sameMove(game::BCMove left, game::BCMove right) {
         return left.to == right.to && left.from == right.from && left.special == right.special &&
                left.piece == right.piece && left.captured == right.captured;
     }
@@ -15,18 +15,19 @@ namespace {
     /* Native history adapter for FUN_00005fe0 (file offset 0x5fe0).
      * Recover original INITMOVG ordinals from the real session snapshots; loaded
      * and edited boards are excluded by the caller because their history is absent. */
-    std::optional<std::vector<uint8_t>> openingHistory(const BCGame &game,
-                                                       const std::vector<BCGame> &pastPositions) {
+    std::optional<std::vector<uint8_t>>
+    openingHistory(const game::BCGame &game, const std::vector<game::BCGame> &pastPositions) {
         if (pastPositions.size() >= 200)
             return std::nullopt;
         std::vector<uint8_t> ordinals;
         for (size_t ply = 0; ply < pastPositions.size(); ++ply) {
-            const BCGame &after = ply + 1 < pastPositions.size() ? pastPositions[ply + 1] : game;
+            const game::BCGame &after =
+                ply + 1 < pastPositions.size() ? pastPositions[ply + 1] : game;
             if (!after.historyCount)
                 return std::nullopt;
-            BCMove played = after.history[after.historyCount - 1];
-            BCMove candidates[BC_GAME_MOVE_CAPACITY];
-            size_t count = bcGamePseudoMoves(&pastPositions[ply], candidates);
+            game::BCMove played = after.history[after.historyCount - 1];
+            game::BCMove candidates[game::BC_GAME_MOVE_CAPACITY];
+            size_t count = game::pseudoMoves(&pastPositions[ply], candidates);
             size_t ordinal = 0;
             while (ordinal < count && !sameMove(candidates[ordinal], played))
                 ++ordinal;
@@ -63,7 +64,7 @@ ComputerPlayer::~ComputerPlayer() {
 /* Native coordinator for original computer setup 0x5b7c and FINDHINT 0x6794.
  * Novice and hints use depth two. Higher levels try FINDOPEN, then FINDMOVE;
  * a missing book continuation always reaches the original search, not a fallback AI. */
-void ComputerPlayer::start(const BCGame &game, const std::vector<BCGame> &pastPositions,
+void ComputerPlayer::start(const game::BCGame &game, const std::vector<game::BCGame> &pastPositions,
                            bool bookEligible, unsigned level, int32_t seconds, bool hint) {
     if (busy())
         throw std::runtime_error("A computer search is already active");
@@ -81,8 +82,8 @@ void ComputerPlayer::start(const BCGame &game, const std::vector<BCGame> &pastPo
         if (ordinals &&
             openingBook::move(original_opening_book, sizeof original_opening_book, ordinals->data(),
                               ordinals->size(), &output.randomState, &ordinal)) {
-            BCMove candidates[BC_GAME_MOVE_CAPACITY];
-            size_t count = bcGamePseudoMoves(&game, candidates);
+            game::BCMove candidates[game::BC_GAME_MOVE_CAPACITY];
+            size_t count = game::pseudoMoves(&game, candidates);
             if (ordinal >= count)
                 throw std::runtime_error("Original opening book returned an invalid ordinal");
             result.move = candidates[ordinal];

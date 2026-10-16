@@ -18,7 +18,7 @@ namespace evaluation {
     };
 
     /* CALCPVTA 0xe696. Requires a valid board, rebuilt lists and original move history. */
-    void init(BCEvaluation *evaluation, const BCGame *game, unsigned rootSide);
+    void init(BCEvaluation *evaluation, const game::BCGame *game, unsigned rootSide);
     /* PIECEPOS 0xf69e: material plus the root-fixed square value. */
     int16_t piece(const BCEvaluation *evaluation, unsigned piece, unsigned side, unsigned square);
     /* PAWNSTRV 0xf5fe: original doubled/isolated-file penalty, not a modern pawn hash. */
@@ -27,7 +27,7 @@ namespace evaluation {
      * Preserve next across siblings: original promotion reads it before the parent copy.
      * captureReferenceScore is the current original global AC8C, not a parent score. */
     int16_t delta(const BCEvaluation *evaluation, BCPawnState *next, const BCPawnState *previous,
-                  unsigned movingSide, BCMove move, int16_t captureReferenceScore);
+                  unsigned movingSide, game::BCMove move, int16_t captureReferenceScore);
 } // namespace evaluation
 
 #endif

@@ -17,7 +17,7 @@ class AnimationHost {
                   const std::filesystem::path &pixelFile, uint32_t &sharedRandomState);
     ~AnimationHost();
 
-    void begin(const Position &position, BCMove move, bool flat);
+    void begin(const Position &position, game::BCMove move, bool flat);
     void tick(uint32_t ticks);
     void draw(bool backdrop = true);
     bool displays(const Position &position, bool flat) const;
@@ -45,10 +45,10 @@ class AnimationHost {
     SDL_Texture *background[2]{};
     std::array<std::vector<animation::BCAnimClip>, 2> combat;
     // Compound moves play one submove at a time.
-    BCMove subMoves[2]{};
+    game::BCMove subMoves[2]{};
     size_t moveCount = 0, moveIndex = 0;
     bool running = false, ready = false;
-    BCMove originalMove{};
+    game::BCMove originalMove{};
     uint32_t previousHostTicks = 0;
     double pendingTicks = 0;
 

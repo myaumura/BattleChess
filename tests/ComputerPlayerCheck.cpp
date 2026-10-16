@@ -20,10 +20,10 @@ static ComputerResult finish(ComputerPlayer &player) {
 /* Native integration check for computer setup 0x5b7c and FINDHINT 0x6794.
  * Exercise book, original search, history, hints, force and session cancellation. */
 int main() {
-    BCGame game;
-    bcGameInit(&game);
-    const BCGame initial = game;
-    std::vector<BCGame> past;
+    game::BCGame game;
+    game::init(&game);
+    const game::BCGame initial = game;
+    std::vector<game::BCGame> past;
     uint32_t randomState = 1;
     ComputerPlayer player(randomState);
     player.start(game, past, true, 1, 3, false);
@@ -32,11 +32,11 @@ int main() {
     assert(book.search.hasMove && book.search.depth == 0 && !book.hint);
     assert(!std::memcmp(&game, &initial, sizeof game));
     past.push_back(game);
-    assert(bcGameCommitSearchMove(&game, book.search.move));
+    assert(game::commitSearchMove(&game, book.search.move));
     player.start(game, past, true, 1, 3, false);
     auto reply = finish(player);
     assert(reply.search.hasMove && reply.search.depth == 0);
-    assert(bcGameCommitSearchMove(&game, reply.search.move));
+    assert(game::commitSearchMove(&game, reply.search.move));
     player.start(initial, {}, true, 0, 3, false);
     auto novice = finish(player);
     assert(novice.search.hasMove && novice.search.depth == 2);
@@ -59,8 +59,8 @@ int main() {
         auto turn = finish(player);
         if (!turn.search.hasMove)
             break;
-        BCMove legal[BC_GAME_MOVE_CAPACITY];
-        size_t count = bcGameLegalMoves(&game, legal);
+        game::BCMove legal[game::BC_GAME_MOVE_CAPACITY];
+        size_t count = game::legalMoves(&game, legal);
         bool found = false;
         for (size_t i = 0; i < count; ++i)
             found |= legal[i].from == turn.search.move.from && legal[i].to == turn.search.move.to &&
@@ -69,7 +69,7 @@ int main() {
                      legal[i].captured == turn.search.move.captured;
         assert(found);
         past.push_back(game);
-        assert(bcGameCommitSearchMove(&game, turn.search.move));
+        assert(game::commitSearchMove(&game, turn.search.move));
     }
     assert(past.size() >= 8);
 }

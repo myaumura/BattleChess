@@ -120,7 +120,7 @@ bool AnimationHost::displays(const Position &position, bool flat) const {
 }
 // Native platform adapter (no direct original address): initialize a move and split compound moves
 // for sequential playback.
-void AnimationHost::begin(const Position &position, BCMove move, bool flat) {
+void AnimationHost::begin(const Position &position, game::BCMove move, bool flat) {
     if (running)
         throw std::runtime_error("Animation already active");
     bool preserve = displays(position, flat);

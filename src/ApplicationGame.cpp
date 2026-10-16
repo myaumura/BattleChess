@@ -39,7 +39,7 @@ void Application::resetGame() {
 /* Native scheduling bridge to DOWALK (file offset 0xd3bc). Start each
  * committed move once, using its saved pre-move position. */
 /* DOWALK 0xd3bc / FUN0x7630 send to a modem opponent, never echo remote turns. */
-void Application::sendMove(BCMove move, unsigned movingSide) {
+void Application::sendMove(game::BCMove move, unsigned movingSide) {
     if (modem.connected() && (movingSide ? settings.whitePlayer : settings.blackPlayer) == 2 &&
         (movingSide ? settings.blackPlayer : settings.whitePlayer) != 2) {
         uint8_t squares[] = {uint8_t(move.to), uint8_t(move.from)};
@@ -83,7 +83,7 @@ void Application::finishTurn() {
             return;
         }
         auto outcome = adjudication::adjudicate(session.game);
-        BCMove mate{};
+        game::BCMove mate{};
         if (outcome == adjudication::Outcome::checkmate && !session.mateAnimationDone &&
             animationPlan::checkmateMove(&session.game, &mate)) {
             session.mateAnimationDone = true;
@@ -187,8 +187,8 @@ void Application::updateModem() {
                 remotePromotionPiece = 0;
                 if (playerForSide(settings, session.game.position.side) != 2)
                     return;
-                BCMove moves[80];
-                size_t count = bcGameLegalMoves(&session.game, moves);
+                game::BCMove moves[80];
+                size_t count = game::legalMoves(&session.game, moves);
                 remotePromotion.clear();
                 for (size_t i = 0; i < count; ++i)
                     if (moves[i].to == bytes[2] && moves[i].from == bytes[3])
@@ -205,7 +205,7 @@ void Application::updateModem() {
             } else if (bytes[0] == 0xa9 && result->status == 5) {
                 modem.acknowledge();
                 if (std::any_of(remotePromotion.begin(), remotePromotion.end(),
-                                [&](BCMove move) { return move.piece == bytes[2]; }))
+                                [&](game::BCMove move) { return move.piece == bytes[2]; }))
                     remotePromotionPiece = bytes[2];
             }
         }

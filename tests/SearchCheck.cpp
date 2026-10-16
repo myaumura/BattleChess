@@ -21,7 +21,7 @@ static uint64_t expiredClock(void *context) {
     return (*reads)++ ? 10000 : 0;
 }
 /* Native validation (no original entrypoint): set a deterministic terminal board. */
-static void terminalBoard(BCGame *game, unsigned king_square) {
+static void terminalBoard(game::BCGame *game, unsigned king_square) {
     memset(game, 0, sizeof(*game));
     game->position.side = 1;
     game->position.opponent = 0;
@@ -33,9 +33,9 @@ static void terminalBoard(BCGame *game, unsigned king_square) {
 /* Native validation (no original entrypoint): exercise original root RNG count,
  * legal output, preserved state, deterministic iterations and terminal scores. */
 int main(void) {
-    BCGame game;
-    bcGameInit(&game);
-    BCGame before = game;
+    game::BCGame game;
+    game::init(&game);
+    game::BCGame before = game;
     search::BCSearchLimits limits{};
     limits.maxDepth = 1;
     search::BCSearchResult first, repeated;
@@ -50,13 +50,13 @@ int main(void) {
     uint32_t repeat_seed = 1;
     assert(search::find(&game, &limits, &repeat_seed, &repeated));
     assert(!memcmp(&first, &repeated, sizeof(first)) && seed == repeat_seed);
-    assert(bcGameApply(&game, first.move, nullptr));
+    assert(game::apply(&game, first.move, nullptr));
     game = before;
     limits.maxDepth = 2;
     seed = 1;
     assert(search::find(&game, &limits, &seed, &first));
     assert(first.hasMove && first.depth == 2 && !first.interrupted);
-    assert(bcGameApply(&game, first.move, nullptr));
+    assert(game::apply(&game, first.move, nullptr));
     game = before;
     limits.poll = cancel;
     assert(search::find(&game, &limits, &seed, &first));

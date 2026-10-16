@@ -12,19 +12,19 @@ namespace search {
          * reproduce the 68k frame's byte layout. */
         struct SearchFrame {
             int16_t alpha, beta, depth, followsPv, previousStatic, previousResult;
-            BCMove *variation;
+            game::BCMove *variation;
             int16_t quiescent, best, nextDepth, nextFollowsPv;
             int16_t moveScore, result, research;
             uint8_t phase;
-            BCMove childLine[24];
+            game::BCMove childLine[24];
         };
         struct Search {
-            BCGame game;
+            game::BCGame game;
             evaluation::BCEvaluation evaluation;
             evaluation::BCPawnState pawns[25];
             SearchFrame frames[24];
-            BCMove killers[24][2], line[24], variation[24];
-            BCMove history[BC_GAME_HISTORY_CAPACITY + 24];
+            game::BCMove killers[24][2], line[24], variation[24];
+            game::BCMove history[game::BC_GAME_HISTORY_CAPACITY + 24];
             size_t rootHistoryCount;
             int16_t check[25], advancedPawn[26];
             unsigned ply, depth, rootMoves;
@@ -36,7 +36,7 @@ namespace search {
         };
 
         /* Original EQMOVE, file offset 0x4c4c: compare the complete eight-byte move. */
-        int equalMove(BCMove a, BCMove b) {
+        int equalMove(game::BCMove a, game::BCMove b) {
             return a.to == b.to && a.from == b.from && a.special == b.special &&
                    a.piece == b.piece && a.captured == b.captured;
         }
@@ -52,7 +52,7 @@ namespace search {
         /* Original REPETITI, file offset 0xc6bc: the same move-chain traversal as
          * Adjudication.cpp, over original history plus search slots 104..127. */
         int repetitions(const Search *search, int searchOnly) {
-            const BCMove *history = search->history;
+            const game::BCMove *history = search->history;
             int repeats = 1, end = (int)search->rootHistoryCount + (int)search->ply + 1;
             int boundary = end - 4, lower = end;
             while (lower > 0 && (!searchOnly || boundary < lower) &&
@@ -125,12 +125,13 @@ namespace search {
         }
         /* Original SEARCHUP, file offset 0x16c86: keep the two original killer slots,
          * excluding a move that recaptures on the previous move's destination. */
-        void updateKillers(Search *search, BCMove move) {
-            BCMove previous = search->ply ? search->line[search->ply - 1]
-                                          : (search->rootHistoryCount
-                                                 ? search->history[search->rootHistoryCount - 1]
-                                                 : BCMove{});
-            BCMove *killers = search->killers[search->ply];
+        void updateKillers(Search *search, game::BCMove move) {
+            game::BCMove previous =
+                search->ply
+                    ? search->line[search->ply - 1]
+                    : (search->rootHistoryCount ? search->history[search->rootHistoryCount - 1]
+                                                : game::BCMove{});
+            game::BCMove *killers = search->killers[search->ply];
             if (!move.piece || (previous.piece && move.to == previous.to))
                 return;
             if (killers[0].piece && !equalMove(move, killers[1])) {
@@ -143,7 +144,7 @@ namespace search {
         }
         /* Original unnamed PV update, file offset 0x17482: copy the child line and
          * current move, retaining the mate-search root bound replacement. */
-        void updateVariation(Search *search, SearchFrame *frame, BCMove move) {
+        void updateVariation(Search *search, SearchFrame *frame, game::BCMove move) {
             memcpy(frame->variation, frame->childLine, sizeof(frame->childLine));
             frame->variation[search->ply] = move;
             if (!search->ply) {
@@ -174,10 +175,10 @@ namespace search {
         }
 
         int16_t searchNode(Search *, int16_t, int16_t, int16_t, int16_t, int16_t, int16_t,
-                           BCMove *);
+                           game::BCMove *);
         /* Original SLBU, file offset 0x16e8e: selective static pruning, extensions,
          * legality and root-only random perturbation, before recursive SEARCH. */
-        int prepareMove(Search *search, SearchFrame *frame, BCMove move) {
+        int prepareMove(Search *search, SearchFrame *frame, game::BCMove move) {
             unsigned ply = search->ply;
             Position *position = &search->game.position;
             unsigned side = position->side, opponent = position->opponent;
@@ -192,7 +193,7 @@ namespace search {
                                                 &search->pawns[ply], side, move,
                                                 search->rootScore) -
                               frame->previousStatic);
-                search->check[ply + 1] = (int16_t)bcGamePieceAttacks(
+                search->check[ply + 1] = (int16_t)game::pieceAttacks(
                     position, move.piece, side, move.to, position->pieces[opponent][0].square);
                 if (search->check[ply + 1])
                     frame->nextDepth = frame->depth;
@@ -205,7 +206,7 @@ namespace search {
                     staticCutoff(frame, frame->moveScore))
                     return 0;
             }
-            if (!bcGameSearchApply(&search->game, move))
+            if (!game::searchApply(&search->game, move))
                 return 0;
             search->history[search->rootHistoryCount + ply] = move;
             if (search->limits->mateSearch) {
@@ -216,7 +217,7 @@ namespace search {
                 frame->moveScore = frame->result = 0;
                 if (frame->nextDepth < 1) {
                     if (!frame->nextDepth)
-                        search->check[ply + 1] = (int16_t)bcGameInCheck(&search->game);
+                        search->check[ply + 1] = (int16_t)game::inCheck(&search->game);
                     if (!search->check[ply + 1] && staticCutoff(frame, frame->moveScore))
                         return 0;
                 }
@@ -237,7 +238,7 @@ namespace search {
         }
         /* Original SEARCHLO, file offset 0x168d0, including SLBGB at 0x16d82:
          * skip duplicate phases, search the selected window and re-search improvements. */
-        int visitMove(void *context, BCMove move) {
+        int visitMove(void *context, game::BCMove move) {
             Search *search = static_cast<Search *>(context);
             unsigned ply = search->ply;
             SearchFrame *frame = &search->frames[ply];
@@ -252,7 +253,7 @@ namespace search {
             }
             search->line[ply] = move;
             if (ply < 23) {
-                frame->childLine[ply + 1] = BCMove{};
+                frame->childLine[ply + 1] = game::BCMove{};
                 if (!frame->phase)
                     memcpy(frame->childLine, frame->variation, sizeof(frame->childLine));
             }
@@ -263,7 +264,7 @@ namespace search {
                 else
                     frame->research = frame->alpha <= frame->best;
             }
-            BCGame snapshot = search->game;
+            game::BCGame snapshot = search->game;
             for (;;) {
                 if (!prepareMove(search, frame, move)) {
                     search->game = snapshot;
@@ -308,10 +309,10 @@ namespace search {
             unsigned ply = search->ply;
             SearchFrame *frame = &search->frames[ply];
             Position *position = &search->game.position;
-            BCMove previous =
+            game::BCMove previous =
                 ply ? search->line[ply - 1]
                     : (search->rootHistoryCount ? search->history[search->rootHistoryCount - 1]
-                                                : BCMove{});
+                                                : game::BCMove{});
             if (frame->variation[ply].piece) {
                 frame->phase = 0;
                 if (visitMove(search, frame->variation[ply]))
@@ -325,8 +326,8 @@ namespace search {
             frame->phase = 2;
             if (!frame->quiescent)
                 for (unsigned i = 0; i < 2; ++i) {
-                    BCMove move = search->killers[ply][i];
-                    if (move.piece && bcGameKillerMoveValid(&search->game, move) &&
+                    game::BCMove move = search->killers[ply][i];
+                    if (move.piece && game::killerMoveValid(&search->game, move) &&
                         visitMove(search, move))
                         return;
                 }
@@ -358,7 +359,7 @@ namespace search {
          * selective generation and killer update; original depth ceiling is 24 plies. */
         int16_t searchNode(Search *search, int16_t alpha, int16_t beta, int16_t depth,
                            int16_t followsPv, int16_t previousStatic, int16_t previousResult,
-                           BCMove *variation) {
+                           game::BCMove *variation) {
             unsigned ply = search->ply;
             SearchFrame *frame = &search->frames[ply];
             if (ply)
@@ -380,7 +381,7 @@ namespace search {
             }
             searchSequence(search);
             if (!search->interrupted) {
-                if (frame->best == mate && !bcGameInCheck(&search->game))
+                if (frame->best == mate && !game::inCheck(&search->game))
                     frame->best = 0;
                 else
                     updateKillers(search, variation[ply]);
@@ -404,17 +405,17 @@ namespace search {
     /* Original FINDMOVE/CLEARKIL, file offsets 0x160b4/0x16280: fixed-root
      * evaluation, iterative aspiration windows, mate-depth steps and stop tests.
      * Native adaptation returns the result instead of entering the Macintosh UI wait loop. */
-    int find(const BCGame *game, const BCSearchLimits *limits, uint32_t *randomState,
+    int find(const game::BCGame *game, const BCSearchLimits *limits, uint32_t *randomState,
              BCSearchResult *result) {
         if (!game || !limits || !randomState || !result || !limits->maxDepth ||
-            limits->maxDepth > 23 || game->historyCount > BC_GAME_HISTORY_CAPACITY)
+            limits->maxDepth > 23 || game->historyCount > game::BC_GAME_HISTORY_CAPACITY)
             return 0;
         Search search = {};
         search.game = *game;
         search.limits = limits;
         search.randomState = *randomState;
         search.rootHistoryCount = game->historyCount;
-        memcpy(search.history, game->history, game->historyCount * sizeof(BCMove));
+        memcpy(search.history, game->history, game->historyCount * sizeof(game::BCMove));
         search.started = limits->milliseconds ? limits->milliseconds(limits->context) : 0;
         evaluation::init(&search.evaluation, game, game->position.side);
         if (limits->session)

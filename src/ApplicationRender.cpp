@@ -273,7 +273,7 @@ void Application::render() {
         else if (animation.busy() || session.pending || modem.busy() ||
                  playerForSide(settings, session.game.position.side) == 2)
             cursor = blockedCursor.get();
-        else if (bcGameInCheck(&session.game))
+        else if (game::inCheck(&session.game))
             cursor = checkedCursor.get();
     }
     if (SDL_GetCursor() != cursor)

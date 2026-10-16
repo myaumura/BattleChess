@@ -6,11 +6,11 @@ namespace searchMoves {
     /* SEARCHLO callback: return nonzero to stop. Restore the supplied game's board,
      * piece-list holes/order, side and history before returning to the generator.
      * Unlike INITMOVG, SEARCHSM visits directly and has no 80-move buffer cap. */
-    using BCSearchVisit = int (*)(void *context, BCMove move);
-    int capturesTo(const BCGame *, unsigned target, BCSearchVisit, void *);
-    int quietFrom(const BCGame *, unsigned from, BCSearchVisit, void *);
-    int castles(const BCGame *, BCSearchVisit, void *);
-    int enPassant(const BCGame *, BCSearchVisit, void *);
+    using BCSearchVisit = int (*)(void *context, game::BCMove move);
+    int capturesTo(const game::BCGame *, unsigned target, BCSearchVisit, void *);
+    int quietFrom(const game::BCGame *, unsigned from, BCSearchVisit, void *);
+    int castles(const game::BCGame *, BCSearchVisit, void *);
+    int enPassant(const game::BCGame *, BCSearchVisit, void *);
 } // namespace searchMoves
 
 #endif

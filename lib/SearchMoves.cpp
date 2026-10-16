@@ -16,7 +16,7 @@ namespace searchMoves {
 
         /* Original SEARCHSM, file offset 0x174ea.
          * Purpose: Visit queen/rook/bishop/knight promotions in code order 2..5. */
-        int promotions(BCMove move, BCSearchVisit visit, void *context) {
+        int promotions(game::BCMove move, BCSearchVisit visit, void *context) {
             move.special = 1;
             for (move.piece = 2; move.piece <= 5; ++move.piece)
                 if (visit(context, move))
@@ -28,13 +28,13 @@ namespace searchMoves {
     /* Original SEARCHSM, file offset 0x17570.
      * Purpose: Capture a specified victim: two pawn origins first, then descending
      * nonpawn list, including promoted entries and skipping captured list holes. */
-    int capturesTo(const BCGame *game, unsigned target, BCSearchVisit visit, void *context) {
+    int capturesTo(const game::BCGame *game, unsigned target, BCSearchVisit visit, void *context) {
         if (!game || !visit || !validSquare((int)target))
             return 0;
         const Position *position = &game->position;
         if (position->side > 1)
             return 0;
-        BCMove move = {(uint16_t)target, 0, 0, 6, position->board[target].piece};
+        game::BCMove move = {(uint16_t)target, 0, 0, 6, position->board[target].piece};
         int middle = (int)target - kPawnStep[position->side];
         for (int from = middle - 1; from <= middle + 1; from += 2) {
             if (!validSquare(from) || position->board[from].piece != 6 ||
@@ -50,7 +50,7 @@ namespace searchMoves {
         for (int i = position->last_nonpawn[position->side]; i >= 0; --i) {
             PieceEntry entry = position->pieces[position->side][i];
             if (!entry.piece || entry.piece == 6 ||
-                !bcGamePieceAttacks(position, entry.piece, position->side, entry.square, target))
+                !game::pieceAttacks(position, entry.piece, position->side, entry.square, target))
                 continue;
             move.from = entry.square;
             move.piece = entry.piece;
@@ -63,13 +63,13 @@ namespace searchMoves {
     /* Original SEARCHSM, file offset 0x17832.
      * Purpose: Visit only empty destinations for one piece, descending direction
      * index and near-to-far rays; pawns visit one step then their initial two-step. */
-    int quietFrom(const BCGame *game, unsigned from, BCSearchVisit visit, void *context) {
+    int quietFrom(const game::BCGame *game, unsigned from, BCSearchVisit visit, void *context) {
         if (!game || !visit || !validSquare((int)from))
             return 0;
         const Position *position = &game->position;
         if (position->side > 1)
             return 0;
-        BCMove move = {0, (uint16_t)from, 0, position->board[from].piece, 0};
+        game::BCMove move = {0, (uint16_t)from, 0, position->board[from].piece, 0};
         if (!move.piece || move.piece > 6)
             return 0;
         if (move.piece == 6) {
@@ -110,13 +110,13 @@ namespace searchMoves {
 
     /* Original SEARCHSM, file offset 0x17c96.
      * Purpose: Visit DATA castling records, kingside first, gated by KILLMOVG. */
-    int castles(const BCGame *game, BCSearchVisit visit, void *context) {
+    int castles(const game::BCGame *game, BCSearchVisit visit, void *context) {
         if (!game || !visit || game->position.side > 1)
             return 0;
         unsigned base = game->position.side ? 0x70 : 0;
         for (int wing = 1; wing >= 0; --wing) {
-            BCMove move = {(uint16_t)(base + (wing ? 6 : 2)), (uint16_t)(base + 4), 1, 1, 0};
-            if (bcGameKillerMoveValid(game, move) && visit(context, move))
+            game::BCMove move = {(uint16_t)(base + (wing ? 6 : 2)), (uint16_t)(base + 4), 1, 1, 0};
+            if (game::killerMoveValid(game, move) && visit(context, move))
                 return 1;
         }
         return 0;
@@ -125,18 +125,18 @@ namespace searchMoves {
     /* Original SEARCHSM, file offset 0x17da0.
      * Purpose: Following a double pawn move, visit left then right adjacent
      * en-passant candidates. SEARCHSE invokes this even in its tactical phase. */
-    int enPassant(const BCGame *game, BCSearchVisit visit, void *context) {
+    int enPassant(const game::BCGame *game, BCSearchVisit visit, void *context) {
         if (!game || !visit || !game->historyCount)
             return 0;
-        BCMove last = game->history[game->historyCount - 1];
+        game::BCMove last = game->history[game->historyCount - 1];
         if (last.piece != 6 || abs((int)last.to - last.from) < 32)
             return 0;
-        BCMove move = {(uint16_t)((last.to + last.from) / 2), 0, 1, 6, 0};
+        game::BCMove move = {(uint16_t)((last.to + last.from) / 2), 0, 1, 6, 0};
         for (int from = (int)last.to - 1; from <= (int)last.to + 1; from += 2) {
             if (!validSquare(from))
                 continue;
             move.from = (uint16_t)from;
-            if (bcGameKillerMoveValid(game, move) && visit(context, move))
+            if (game::killerMoveValid(game, move) && visit(context, move))
                 return 1;
         }
         return 0;

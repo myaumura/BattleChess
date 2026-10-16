@@ -5,8 +5,8 @@
 
 /* Native test helper (no original address).
  * Purpose: Build a sparse, valid root for arithmetic checks independent of move generation. */
-static BCGame kings(void) {
-    BCGame game = {};
+static game::BCGame kings(void) {
+    game::BCGame game = {};
     insert_piece(&game.position, 1, 0, 0x04);
     insert_piece(&game.position, 1, 1, 0x74);
     game.position.side = 0;
@@ -18,8 +18,8 @@ static BCGame kings(void) {
 /* Native recovery checks (no original address).
  * Purpose: Check CALCPVTA/STATEVAL assembly boundaries, including nonstandard mask ordering. */
 int main(void) {
-    BCGame game;
-    bcGameInit(&game);
+    game::BCGame game;
+    game::init(&game);
     evaluation::BCEvaluation evaluation;
     evaluation::init(&evaluation, &game, 0);
     assert(evaluation.materialTotal == 19712);
@@ -33,7 +33,7 @@ int main(void) {
     assert(evaluation.pieceSquare[0][5][0x34] == 20);
     evaluation::BCPawnState next = {};
     assert(evaluation::delta(&evaluation, &next, &evaluation.rootPawns, 0,
-                             BCMove{0x34, 0x14, 0, 6, 0}, 0) == 5);
+                             game::BCMove{0x34, 0x14, 0, 6, 0}, 0) == 5);
     assert(memcmp(&next, &evaluation.rootPawns, sizeof next) == 0);
 
     evaluation::BCPawnState masks = {{1, 0}, {0, 0}};
@@ -80,27 +80,29 @@ int main(void) {
     assert(evaluation::piece(&evaluation, 3, 0, 0x33) == -31560);
     evaluation.pieceSquare[0][2][0x33] = 0;
     evaluation::BCPawnState previous = {};
-    BCMove capture = {0x33, 0x03, 0, 3, 4};
+    game::BCMove capture = {0x33, 0x03, 0, 3, 4};
     assert(evaluation::delta(&evaluation, &next, &previous, 0, capture, -255) == 768);
     assert(evaluation::delta(&evaluation, &next, &previous, 0, capture, -256) == 752);
     assert(evaluation::delta(&evaluation, &next, &previous, 0, capture, 256) == 768);
     assert(evaluation::delta(&evaluation, &next, &previous, 1, capture, 256) == 752);
-    assert(evaluation::delta(&evaluation, &next, &previous, 0, BCMove{6, 4, 1, 1, 0}, 0) == 32);
-    assert(evaluation::delta(&evaluation, &next, &previous, 0, BCMove{2, 4, 1, 1, 0}, 0) == 4);
+    assert(evaluation::delta(&evaluation, &next, &previous, 0, game::BCMove{6, 4, 1, 1, 0}, 0) ==
+           32);
+    assert(evaluation::delta(&evaluation, &next, &previous, 0, game::BCMove{2, 4, 1, 1, 0}, 0) ==
+           4);
 
     previous = evaluation::BCPawnState{{1, 2}, {0, 0}};
-    assert(evaluation::delta(&evaluation, &next, &previous, 0, BCMove{0x51, 0x40, 1, 6, 0}, 0) ==
-           236);
+    assert(evaluation::delta(&evaluation, &next, &previous, 0, game::BCMove{0x51, 0x40, 1, 6, 0},
+                             0) == 236);
     assert(next.files[0] == 2 && next.files[1] == 0);
     /* FA6A reads the stale child mask for promotion, then FB18 overwrites that mask. */
     previous = evaluation::BCPawnState{{1, 0}, {0, 0}};
     next = previous;
-    assert(evaluation::delta(&evaluation, &next, &previous, 0, BCMove{0x70, 0x60, 1, 2, 0}, 0) ==
-           2068);
+    assert(evaluation::delta(&evaluation, &next, &previous, 0, game::BCMove{0x70, 0x60, 1, 2, 0},
+                             0) == 2068);
     assert(next.files[0] == 1);
     next = evaluation::BCPawnState{{3, 0}, {0, 0}};
-    assert(evaluation::delta(&evaluation, &next, &previous, 0, BCMove{0x70, 0x60, 1, 2, 0}, 0) ==
-           2048);
+    assert(evaluation::delta(&evaluation, &next, &previous, 0, game::BCMove{0x70, 0x60, 1, 2, 0},
+                             0) == 2048);
     assert(next.files[0] == 1);
     puts("Original evaluation tables, word arithmetic, special moves and pawn masks passed");
 }

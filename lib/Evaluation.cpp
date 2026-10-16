@@ -71,7 +71,7 @@ namespace evaluation {
 
     /* Original: CALCPVTA, file offset 0xe696.
      * Purpose: Build the root-fixed piece-square tables, pawn masks, and static root score. */
-    void init(BCEvaluation *evaluation, const BCGame *game, unsigned rootSide) {
+    void init(BCEvaluation *evaluation, const game::BCGame *game, unsigned rootSide) {
         const Position *position = &game->position;
         assert(rootSide < 2 && position->side < 2 && position->opponent < 2);
         memset(evaluation, 0, sizeof *evaluation);
@@ -111,7 +111,7 @@ namespace evaluation {
         }
         for (unsigned side = 0; side < 2; ++side) {
             unsigned enemy = side ^ 1;
-            int kingside = bcGameCastlingRights(game, enemy) & 2;
+            int kingside = game::castlingRights(game, enemy) & 2;
             if (evaluation->phase > 0 && !kingside) {
                 for (int direction = 0; direction < 8; ++direction) {
                     int square = position->pieces[enemy][0].square + kRays[direction];
@@ -299,7 +299,7 @@ namespace evaluation {
     /* Original: STATEVAL, file offset 0xf94c.
      * Purpose: Evaluate one pre-PERFORM move against root-fixed tables and per-ply pawn masks. */
     int16_t delta(const BCEvaluation *evaluation, BCPawnState *next, const BCPawnState *previous,
-                  unsigned side, BCMove move, int16_t captureReferenceScore) {
+                  unsigned side, game::BCMove move, int16_t captureReferenceScore) {
         assert(next != previous && side < 2);
         unsigned enemy = side ^ 1;
         int16_t delta = 0;
