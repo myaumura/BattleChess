@@ -29,8 +29,65 @@ static void graph(const animationPlan::BCAnimationPlan *p) {
     assert(seen == (p->count == 32 ? ~0u : ((1u << p->count) - 1)));
     assert(p->nodes[p->last].type == 3);
 }
+
+// Native regression: defender preparation branches from the attacker at the same point before
+// an adjacent capture and near the end of a longer walk.
+static void checkDefenderPreparationOrder() {
+    const game::BCMove moves[] = {{0x25, 0x14, 0, 2, 4}, {0x55, 0x00, 0, 2, 4}};
+    const unsigned defenderStarts[] = {1, 5};
+    const uint8_t defenderTypes[] = {2, 4, 2, 7, 2, 3, 5};
+    for (unsigned scenario = 0; scenario < 2; ++scenario) {
+        game::BCMove move = moves[scenario];
+        unsigned source = ds(move.from), destination = ds(move.to);
+        uint8_t board[64] = {};
+        board[source] = 5 | 64;
+        board[destination] = 1;
+        animationPlan::BCAnimationPlan plan;
+        assert(animationPlan::build(&plan, board, move));
+        graph(&plan);
+        unsigned first = defenderStarts[scenario];
+        for (unsigned i = 0; i < sizeof(defenderTypes); ++i) {
+            assert(plan.nodes[first + i].type == defenderTypes[i]);
+            assert(plan.nodes[first + i].source == destination);
+        }
+        assert(plan.nodes[first].dest == 5);
+        assert(plan.nodes[first + 1].dest == 6);
+        assert(plan.nodes[first + 2].dest == 3);
+        assert(plan.nodes[first + 6].arg == 0); // Defender combat role.
+        assert(plan.nodes[first + 6].next == 255);
+        unsigned attackerWalk = first + 7;
+        assert(plan.nodes[first].next == first + 1);
+        assert(plan.nodes[first + 1].parallel == attackerWalk);
+        assert(plan.nodes[attackerWalk].type == 1);
+        assert(plan.nodes[attackerWalk].source == source);
+        assert(plan.nodes[attackerWalk].dest == destination);
+    }
+}
+
+// Native regression: occupied knight path squares retain their parallel avoidance order.
+static void checkKnightObstacleOrder() {
+    uint8_t board[64];
+    memset(board, 4, sizeof(board));
+    board[ds(0x01)] = 3 | 64;
+    board[ds(0x22)] = 6;
+    animationPlan::BCAnimationPlan plan;
+    assert(animationPlan::build(&plan, board, game::BCMove{0x22, 0x01, 0, 5, 3}));
+    graph(&plan);
+    const unsigned indices[] = {1, 9, 10, 12};
+    const unsigned squares[] = {58, 50, 58, 50};
+    const unsigned directions[] = {2, 2, 6, 6};
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto &node = plan.nodes[indices[i]];
+        assert(node.type == 8 && node.source == squares[i] && node.dest == directions[i]);
+        assert(node.next == 255 && node.parallel == indices[i] + 1);
+    }
+    assert(plan.count == 22);
+}
+
 // Native validation (no original entrypoint): Run the animation plan test regression assertions.
 int main(void) {
+    checkDefenderPreparationOrder();
+    checkKnightObstacleOrder();
     static const unsigned display[7] = {0, 2, 5, 6, 1, 3, 4};
     animationPlan::BCAnimationPlan p;
     uint8_t board[64] = {};

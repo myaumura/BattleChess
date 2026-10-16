@@ -1,4 +1,5 @@
 #include "AnimationPlan.h"
+#include "Animation.h"
 #include <string.h>
 
 namespace animationPlan {
@@ -47,6 +48,156 @@ namespace animationPlan {
             }
             return i;
         }
+
+        using animation::kApproach;
+        using animation::kCombat;
+        using animation::kHalfWalk;
+        using animation::kSlide;
+        using animation::kStand;
+        using animation::kTransform;
+        using animation::kTurn;
+        using animation::kWalk;
+
+        // Native decomposition of DOWALK (0xd3bc); these are not separate original routines.
+        uint8_t displaySquare(uint16_t engineSquare) {
+            return (engineSquare & 7) | (((engineSquare >> 1) & 0x38) ^ 0x38);
+        }
+
+        uint8_t stepToward(uint8_t square, uint8_t destination) {
+            if ((square & 0x38) < (destination & 0x38)) {
+                square += 8;
+            } else if ((destination & 0x38) < (square & 0x38)) {
+                square -= 8;
+            }
+            if ((square & 7) < (destination & 7)) {
+                ++square;
+            } else if ((destination & 7) < (square & 7)) {
+                --square;
+            }
+            return square;
+        }
+
+        int16_t stepsBetween(uint8_t square, uint8_t destination) {
+            int16_t steps = 0;
+            while (square != destination) {
+                square = stepToward(square, destination);
+                ++steps;
+            }
+            return steps;
+        }
+
+        uint8_t directionToward(uint8_t square, uint8_t destination, uint8_t fallbackDirection) {
+            if ((square & 0x38) < (destination & 0x38)) {
+                if ((square & 7) < (destination & 7)) {
+                    return 3;
+                } else if ((destination & 7) < (square & 7)) {
+                    return 5;
+                }
+                return 4;
+            }
+            if ((destination & 0x38) < (square & 0x38)) {
+                if ((square & 7) < (destination & 7)) {
+                    return 1;
+                } else if ((destination & 7) < (square & 7)) {
+                    return 7;
+                }
+                return 0;
+            }
+            if ((square & 7) < (destination & 7)) {
+                return 2;
+            } else if ((destination & 7) < (square & 7)) {
+                return 6;
+            }
+            return fallbackDirection;
+        }
+
+        struct KnightStep {
+            uint8_t square, direction;
+        };
+
+        KnightStep knightFirstStep(uint8_t source, uint8_t destination) {
+            if ((source & 0x38) < (destination & 0x38)) {
+                if (((source + 8) & 0x38) >= (destination & 0x38)) {
+                    return {static_cast<uint8_t>(source + 8), 4};
+                }
+            } else if ((destination & 0x38) >= ((source - 8) & 0x38)) {
+                return {static_cast<uint8_t>(source - 8), 0};
+            }
+            if ((source & 7) < (destination & 7)) {
+                return {static_cast<uint8_t>(source + 1), 2};
+            }
+            return {static_cast<uint8_t>(source - 1), 6};
+        }
+
+        uint8_t prepareDefender(BCAnimationPlan *plan, uint8_t movementNode, uint8_t destination,
+                                uint8_t direction, uint8_t defenderPiece) {
+            uint8_t defenderNode;
+            if (direction == 1) {
+                if (defenderPiece == 4) {
+                    movementNode = after(plan, movementNode, kTurn, destination, 5, 0);
+                    uint8_t halfWalk = after(plan, movementNode, kHalfWalk, destination, 6, 0);
+                    defenderNode = after(plan, halfWalk, kTurn, destination, 3, 0);
+                } else {
+                    if (defenderPiece == 3) {
+                        movementNode = after(plan, movementNode, kTransform, destination, 1, 0);
+                    }
+                    movementNode = after(plan, movementNode, kTurn, destination, 6, 0);
+                    uint8_t halfWalk = after(plan, movementNode, kHalfWalk, destination, 6, 0);
+                    defenderNode = after(plan, halfWalk, kTurn, destination, 4, 0);
+                }
+                defenderNode = after(plan, defenderNode, kApproach, destination, destination, 0);
+            } else {
+                if (defenderPiece == 3) {
+                    movementNode = after(plan, movementNode, kTransform, destination, 1, 0);
+                } else if (defenderPiece == 5) {
+                    movementNode = after(plan, movementNode, kTurn, destination, 4, 0);
+                } else {
+                    movementNode = after(plan, movementNode, kTurn, destination, 5, 0);
+                }
+                defenderNode = after(plan, movementNode, kApproach, destination, destination, 0);
+            }
+            uint8_t facing = (defenderPiece == 3 || defenderPiece == 5) ? 0 : 1;
+            defenderNode = after(plan, defenderNode, kTurn, destination, facing, 0);
+            defenderNode = after(plan, defenderNode, kStand, destination, destination, 0);
+            after(plan, defenderNode, kCombat, destination, 0, 0);
+            // The attacker continues beside the defender branch, not after its combat node.
+            return movementNode;
+        }
+
+        uint8_t appendAttackerCapture(BCAnimationPlan *plan, uint8_t movementNode, uint8_t source,
+                                      uint8_t destination, uint8_t movingPiece,
+                                      bool walkReachesDestination) {
+            bool rookOrKnight = movingPiece == 3 || movingPiece == 5;
+            if (walkReachesDestination) {
+                movementNode = after(plan, movementNode, kTurn, source, rookOrKnight ? 0 : 1, 0);
+            }
+            movementNode = after(plan, movementNode, kApproach, source, destination, 1);
+            movementNode = after(plan, movementNode, kTurn, source, rookOrKnight ? 4 : 5, 0);
+            movementNode = after(plan, movementNode, kStand, source, source, 0);
+            movementNode = after(plan, movementNode, kCombat, source, 1, 0);
+            return after(plan, movementNode, kApproach, source, destination, 2);
+        }
+
+        uint8_t restoreFacing(BCAnimationPlan *plan, uint8_t movementNode, uint8_t source,
+                              uint8_t movingPiece, uint8_t direction, bool sideFlag) {
+            if (movingPiece == 3) {
+                if (direction == 2 || direction == 6) {
+                    movementNode = after(plan, movementNode, kTurn, source, sideFlag ? 0 : 4, 0);
+                    movementNode =
+                        after(plan, movementNode, kTransform, source, sideFlag ? 2 : 3, 0);
+                } else {
+                    movementNode =
+                        after(plan, movementNode, kTransform, source, direction == 0 ? 2 : 3, 0);
+                }
+            } else if (movingPiece == 4) {
+                uint8_t facing =
+                    (direction == 0 || direction > 3) ? (sideFlag ? 7 : 5) : (sideFlag ? 1 : 3);
+                movementNode = after(plan, movementNode, kTurn, source, facing, 0);
+            } else {
+                movementNode = after(plan, movementNode, kTurn, source, sideFlag ? 0 : 4, 0);
+            }
+            return movementNode;
+        }
     } // namespace
 
     /* Original: DOWALK, file offset 0xd3bc.
@@ -58,306 +209,81 @@ namespace animationPlan {
             return 0;
         memset(plan, 0, sizeof(*plan));
         memcpy(plan->display, board, 64);
-        unsigned source = (move.from & 7) | (((move.from >> 1) & 0x38) ^ 0x38);
-        unsigned destination = (move.to & 7) | (((move.to >> 1) & 0x38) ^ 0x38);
-        if (!board[source] || (move.captured && !board[destination]))
+        uint8_t source = displaySquare(move.from), destination = displaySquare(move.to);
+        if (!board[source] || (move.captured && !board[destination]) || source == destination)
             return 0;
-        uint16_t destinationWork = move.to, sourceWork = move.from;
-        uint8_t moving = move.piece, captured = move.captured;
-        char defenderPiece;
-        uint8_t sourceSquare;
-        uint16_t sourceDisplay, destinationDisplay;
-        bool specialPath, walkReachesDestination = true;
-        uint8_t destinationSquare, movingPieceAtStep, previousSquare;
-        uint16_t destinationSaved, sourceSaved;
-        uint8_t nodeIndex;
-        short stepsUntilCombat;
-        uint8_t knightDirection = 0, pathSquare, direction = 0;
-        uint8_t defenderNode, movementNode = 0;
-        sourceDisplay = (sourceWork & 7) | ((((short)sourceWork >> 1) & 0x38U) ^ 0x38);
-        destinationDisplay =
-            (destinationWork & 7) | ((((short)destinationWork >> 1) & 0x38U) ^ 0x38);
-        sourceWork = sourceDisplay;
-        sourceSquare = (uint8_t)sourceWork;
-        destinationWork = destinationDisplay;
-        destinationSquare = (uint8_t)destinationWork;
-        if ((uint8_t)sourceWork == (uint8_t)destinationWork) {
-            return 0;
-        } else {
-            if (captured == '\0') {
-                stepsUntilCombat = 200;
-            } else {
-                stepsUntilCombat = 0;
-                pathSquare = sourceSquare;
-                while (pathSquare != (uint8_t)destinationWork) {
-                    if ((pathSquare & 0x38) < ((uint8_t)destinationWork & 0x38)) {
-                        pathSquare = pathSquare + 8;
-                    } else if (((uint8_t)destinationWork & 0x38) < (pathSquare & 0x38)) {
-                        pathSquare = pathSquare - 8;
-                    }
-                    if ((pathSquare & 7) < ((uint8_t)destinationWork & 7)) {
-                        pathSquare = pathSquare + 1;
-                    } else if (((uint8_t)destinationWork & 7) < (pathSquare & 7)) {
-                        pathSquare = pathSquare - 1;
-                    }
-                    stepsUntilCombat = stepsUntilCombat + 1;
-                }
-            }
-            specialPath = false;
-            destinationSaved = destinationDisplay;
-            sourceSaved = sourceDisplay;
-            if (moving == 3) {
-                specialPath = true;
-                destinationWork = destinationDisplay;
-                sourceWork = sourceDisplay;
-                if (((uint8_t)sourceWork & 0x38) < ((uint8_t)destinationWork & 0x38)) {
-                    movementNode = start(plan, 6, sourceDisplay, 1, 0);
-                    destinationSaved = destinationWork;
-                    sourceSaved = sourceWork;
-                } else if ((((uint8_t)sourceWork & 0x38) == ((uint8_t)destinationWork & 0x38)) &&
-                           ((board[(uint8_t)sourceWork] & 0x40) == 0)) {
-                    movementNode = start(plan, 6, sourceDisplay, 1, 0);
-                    destinationSaved = destinationWork;
-                    sourceSaved = sourceWork;
-                } else {
-                    movementNode = start(plan, 6, sourceDisplay, 0, 0);
-                    destinationSaved = destinationWork;
-                    sourceSaved = sourceWork;
-                }
-            }
-            sourceWork = sourceSaved;
-            destinationWork = destinationSaved;
-            pathSquare = sourceSquare;
-            if (moving == 5) {
-                stepsUntilCombat = stepsUntilCombat + -1;
-                if ((sourceSquare & 0x38) < (destinationSquare & 0x38)) {
-                    if ((sourceSquare + 8 & 0x38) < (destinationSquare & 0x38)) {
-                        if ((sourceSquare & 7) < (destinationSquare & 7)) {
-                            direction = 2;
-                            pathSquare = sourceSquare + 1;
-                        } else {
-                            direction = 6;
-                            pathSquare = sourceSquare - 1;
-                        }
-                    } else {
-                        direction = 4;
-                        pathSquare = sourceSquare + 8;
-                    }
-                } else if ((destinationSquare & 0x38) < (sourceSquare - 8 & 0x38)) {
-                    if ((sourceSquare & 7) < (destinationSquare & 7)) {
-                        direction = 2;
-                        pathSquare = sourceSquare + 1;
-                    } else {
-                        direction = 6;
-                        pathSquare = sourceSquare - 1;
-                    }
-                } else {
-                    direction = 0;
-                    pathSquare = sourceSquare - 8;
-                }
-                nodeIndex = start(plan, 2, sourceDisplay, direction, 0);
-                if (board[pathSquare] != '\0') {
-                    after(plan, nodeIndex, 8, pathSquare, direction, 0);
-                }
-                knightDirection = direction;
-                movementNode = after(plan, nodeIndex, 1, sourceDisplay, pathSquare, 0);
-                specialPath = true;
-            }
-            if ((pathSquare & 0x38) < (destinationSquare & 0x38)) {
-                if ((pathSquare & 7) < (destinationSquare & 7)) {
-                    direction = 3;
-                } else if ((destinationSquare & 7) < (pathSquare & 7)) {
-                    direction = 5;
-                } else {
-                    direction = 4;
-                }
-            } else if ((destinationSquare & 0x38) < (pathSquare & 0x38)) {
-                if ((pathSquare & 7) < (destinationSquare & 7)) {
-                    direction = 1;
-                } else if ((destinationSquare & 7) < (pathSquare & 7)) {
-                    direction = 7;
-                } else {
-                    direction = 0;
-                }
-            } else if ((pathSquare & 7) < (destinationSquare & 7)) {
-                direction = 2;
-            } else if ((destinationSquare & 7) < (pathSquare & 7)) {
-                direction = 6;
-            }
-            if (moving == 6) {
-                if (direction == 2) {
-                    direction = 1;
-                } else if (direction == 6) {
-                    direction = 7;
-                }
-            }
-            if (specialPath) {
-                movementNode = after(plan, movementNode, 2, sourceDisplay, direction, 0);
-            } else {
-                movementNode = start(plan, 2, sourceDisplay, direction, 0);
-            }
-            if (stepsUntilCombat < 2) {
-                defenderPiece = kDisplayToEngine[(uint8_t)board[destinationSquare] & 7];
-                if (direction == 1) {
-                    if (defenderPiece == '\x04') {
-                        movementNode = after(plan, movementNode, 2, destinationDisplay, 5, 0);
-                        nodeIndex = after(plan, movementNode, 4, destinationDisplay, 6, 0);
-                        defenderNode = after(plan, nodeIndex, 2, destinationDisplay, 3, 0);
-                    } else {
-                        if (defenderPiece == '\x03') {
-                            movementNode = after(plan, movementNode, 6, destinationDisplay, 1, 0);
-                        }
-                        movementNode = after(plan, movementNode, 2, destinationDisplay, 6, 0);
-                        nodeIndex = after(plan, movementNode, 4, destinationDisplay, 6, 0);
-                        defenderNode = after(plan, nodeIndex, 2, destinationDisplay, 4, 0);
-                    }
-                    defenderNode =
-                        after(plan, defenderNode, 7, destinationDisplay, destinationDisplay, 0);
-                } else {
-                    if (defenderPiece == '\x03') {
-                        movementNode = after(plan, movementNode, 6, destinationDisplay, 1, 0);
-                    } else if (defenderPiece == '\x05') {
-                        movementNode = after(plan, movementNode, 2, destinationDisplay, 4, 0);
-                    } else {
-                        movementNode = after(plan, movementNode, 2, destinationDisplay, 5, 0);
-                    }
-                    defenderNode =
-                        after(plan, movementNode, 7, destinationDisplay, destinationDisplay, 0);
-                }
-                if ((defenderPiece == '\x03') || (defenderPiece == '\x05')) {
-                    defenderNode = after(plan, defenderNode, 2, destinationDisplay, 0, 0);
-                } else {
-                    defenderNode = after(plan, defenderNode, 2, destinationDisplay, 1, 0);
-                }
-                nodeIndex = after(plan, defenderNode, 3, destinationDisplay, destinationDisplay, 0);
-                after(plan, nodeIndex, 5, destinationDisplay, 0, 0);
-                stepsUntilCombat = 200;
-            }
-            while (previousSquare = pathSquare, movingPieceAtStep = moving,
-                   pathSquare != destinationSquare) {
-                if ((pathSquare & 0x38) < (destinationSquare & 0x38)) {
-                    pathSquare = pathSquare + 8;
-                } else if ((destinationSquare & 0x38) < (pathSquare & 0x38)) {
-                    pathSquare = pathSquare - 8;
-                }
-                if ((pathSquare & 7) < (destinationSquare & 7)) {
-                    pathSquare = pathSquare + 1;
-                } else if ((destinationSquare & 7) < (pathSquare & 7)) {
-                    pathSquare = pathSquare - 1;
-                }
-                if (moving == 5) {
-                    if ((board[pathSquare] != '\0') && (pathSquare != destinationSquare)) {
-                        after(plan, movementNode, 8, pathSquare, knightDirection, 0);
-                    }
-                    if (board[previousSquare] != '\0') {
-                        after(plan, movementNode, 8, previousSquare, knightDirection + 4 & 7, 0);
-                    }
-                }
-                if ((((board[pathSquare] == '\0') || (pathSquare != destinationSquare)) ||
-                     (direction < 4)) ||
-                    (6 < direction)) {
-                    specialPath = false;
-                } else {
-                    specialPath = true;
-                }
-                if (specialPath) {
-                    walkReachesDestination = false;
-                } else {
-                    movementNode = after(plan, movementNode, 1, sourceDisplay, pathSquare, 0);
-                }
-                stepsUntilCombat = stepsUntilCombat + -1;
-                if (stepsUntilCombat < 2) {
-                    defenderPiece = kDisplayToEngine[(uint8_t)board[destinationSquare] & 7];
-                    if (direction == 1) {
-                        if (defenderPiece == '\x04') {
-                            movementNode = after(plan, movementNode, 2, destinationDisplay, 5, 0);
-                            nodeIndex = after(plan, movementNode, 4, destinationDisplay, 6, 0);
-                            defenderNode = after(plan, nodeIndex, 2, destinationDisplay, 3, 0);
-                        } else {
-                            if (defenderPiece == '\x03') {
-                                movementNode =
-                                    after(plan, movementNode, 6, destinationDisplay, 1, 0);
-                            }
-                            movementNode = after(plan, movementNode, 2, destinationDisplay, 6, 0);
-                            nodeIndex = after(plan, movementNode, 4, destinationDisplay, 6, 0);
-                            defenderNode = after(plan, nodeIndex, 2, destinationDisplay, 4, 0);
-                        }
-                        defenderNode =
-                            after(plan, defenderNode, 7, destinationDisplay, destinationDisplay, 0);
-                    } else {
-                        if (defenderPiece == '\x03') {
-                            movementNode = after(plan, movementNode, 6, destinationDisplay, 1, 0);
-                        } else if (defenderPiece == '\x05') {
-                            movementNode = after(plan, movementNode, 2, destinationDisplay, 4, 0);
-                        } else {
-                            movementNode = after(plan, movementNode, 2, destinationDisplay, 5, 0);
-                        }
-                        defenderNode =
-                            after(plan, movementNode, 7, destinationDisplay, destinationDisplay, 0);
-                    }
-                    if ((defenderPiece == '\x03') || (defenderPiece == '\x05')) {
-                        defenderNode = after(plan, defenderNode, 2, destinationDisplay, 0, 0);
-                    } else {
-                        defenderNode = after(plan, defenderNode, 2, destinationDisplay, 1, 0);
-                    }
-                    nodeIndex =
-                        after(plan, defenderNode, 3, destinationDisplay, destinationDisplay, 0);
-                    after(plan, nodeIndex, 5, destinationDisplay, 0, 0);
-                    stepsUntilCombat = 200;
-                }
-            }
-            if (captured != '\0') {
-                if (walkReachesDestination) {
-                    if ((moving == 3) || (moving == 5)) {
-                        movementNode = after(plan, movementNode, 2, sourceDisplay, 0, 0);
-                    } else {
-                        movementNode = after(plan, movementNode, 2, sourceDisplay, 1, 0);
-                    }
-                }
-                nodeIndex = after(plan, movementNode, 7, sourceDisplay, destinationDisplay, 1);
-                if ((movingPieceAtStep == 3) || (movingPieceAtStep == 5)) {
-                    movementNode = after(plan, nodeIndex, 2, sourceDisplay, 4, 0);
-                    direction = 4;
-                } else {
-                    movementNode = after(plan, nodeIndex, 2, sourceDisplay, 5, 0);
-                }
-                nodeIndex = after(plan, movementNode, 3, sourceDisplay, sourceDisplay, 0);
-                nodeIndex = after(plan, nodeIndex, 5, sourceDisplay, 1, 0);
-                movementNode = after(plan, nodeIndex, 7, sourceDisplay, destinationDisplay, 2);
-            }
-            if (moving == 3) {
-                if ((direction == 2) || (direction == 6)) {
-                    if ((board[sourceSquare] & 0x40) == 0) {
-                        nodeIndex = after(plan, movementNode, 2, sourceDisplay, 4, 0);
-                        movementNode = after(plan, nodeIndex, 6, sourceDisplay, 3, 0);
-                    } else {
-                        nodeIndex = after(plan, movementNode, 2, sourceDisplay, 0, 0);
-                        movementNode = after(plan, nodeIndex, 6, sourceDisplay, 2, 0);
-                    }
-                } else if (direction == 0) {
-                    movementNode = after(plan, movementNode, 6, sourceDisplay, 2, 0);
-                } else {
-                    movementNode = after(plan, movementNode, 6, sourceDisplay, 3, 0);
-                }
-            } else if (moving == 4) {
-                if ((direction == 0) || (3 < direction)) {
-                    if ((board[sourceSquare] & 0x40) == 0) {
-                        movementNode = after(plan, movementNode, 2, sourceDisplay, 5, 0);
-                    } else {
-                        movementNode = after(plan, movementNode, 2, sourceDisplay, 7, 0);
-                    }
-                } else if ((board[sourceSquare] & 0x40) == 0) {
-                    movementNode = after(plan, movementNode, 2, sourceDisplay, 3, 0);
-                } else {
-                    movementNode = after(plan, movementNode, 2, sourceDisplay, 1, 0);
-                }
-            } else if ((board[sourceSquare] & 0x40) == 0) {
-                movementNode = after(plan, movementNode, 2, sourceDisplay, 4, 0);
-            } else {
-                movementNode = after(plan, movementNode, 2, sourceDisplay, 0, 0);
-            }
-            after(plan, movementNode, 3, sourceDisplay, destinationDisplay, 0);
+
+        int16_t stepsUntilCombat = move.captured ? stepsBetween(source, destination) : 200;
+        uint8_t pathSquare = source, direction = 0, knightDirection = 0, movementNode = 0;
+        bool hasPrelude = false, walkReachesDestination = true;
+        if (move.piece == 3) {
+            bool transform = (source & 0x38) < (destination & 0x38) ||
+                             ((source & 0x38) == (destination & 0x38) && !(board[source] & 0x40));
+            movementNode = start(plan, kTransform, source, transform ? 1 : 0, 0);
+            hasPrelude = true;
         }
+        if (move.piece == 5) {
+            --stepsUntilCombat;
+            KnightStep step = knightFirstStep(source, destination);
+            pathSquare = step.square;
+            direction = knightDirection = step.direction;
+            movementNode = start(plan, kTurn, source, direction, 0);
+            if (board[pathSquare]) {
+                after(plan, movementNode, kSlide, pathSquare, direction, 0);
+            }
+            movementNode = after(plan, movementNode, kWalk, source, pathSquare, 0);
+            hasPrelude = true;
+        }
+        direction = directionToward(pathSquare, destination, direction);
+        if (move.piece == 6) {
+            if (direction == 2) {
+                direction = 1;
+            } else if (direction == 6) {
+                direction = 7;
+            }
+        }
+        movementNode = hasPrelude ? after(plan, movementNode, kTurn, source, direction, 0)
+                                  : start(plan, kTurn, source, direction, 0);
+        if (stepsUntilCombat < 2) {
+            movementNode = prepareDefender(plan, movementNode, destination, direction,
+                                           kDisplayToEngine[board[destination] & 7]);
+            stepsUntilCombat = 200;
+        }
+        while (pathSquare != destination) {
+            uint8_t previousSquare = pathSquare;
+            pathSquare = stepToward(pathSquare, destination);
+            if (move.piece == 5) {
+                if (board[pathSquare] && pathSquare != destination) {
+                    after(plan, movementNode, kSlide, pathSquare, knightDirection, 0);
+                }
+                if (board[previousSquare]) {
+                    after(plan, movementNode, kSlide, previousSquare, (knightDirection + 4) & 7, 0);
+                }
+            }
+            bool skipFinalWalk =
+                board[pathSquare] && pathSquare == destination && direction >= 4 && direction <= 6;
+            if (skipFinalWalk) {
+                walkReachesDestination = false;
+            } else {
+                movementNode = after(plan, movementNode, kWalk, source, pathSquare, 0);
+            }
+            --stepsUntilCombat;
+            if (stepsUntilCombat < 2) {
+                movementNode = prepareDefender(plan, movementNode, destination, direction,
+                                               kDisplayToEngine[board[destination] & 7]);
+                stepsUntilCombat = 200;
+            }
+        }
+        if (move.captured) {
+            movementNode = appendAttackerCapture(plan, movementNode, source, destination,
+                                                 move.piece, walkReachesDestination);
+            if (move.piece == 3 || move.piece == 5) {
+                direction = 4;
+            }
+        }
+        movementNode =
+            restoreFacing(plan, movementNode, source, move.piece, direction, board[source] & 0x40);
+        after(plan, movementNode, kStand, source, destination, 0);
         return plan->count <= 32;
     }
 
