@@ -3,18 +3,10 @@
 
 #include "Game.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-/* C search entry point for REPEATMO: special moves, captures, pawns and
- * zero-piece sentinels break a chain. */
-int bc_repeat_move(BCMove move);
-
-#ifdef __cplusplus
-}
-
 namespace adjudication {
+    /* REPEATMO: special moves, captures, pawns and zero-piece sentinels break a chain. */
+    bool repeatMove(BCMove move);
+
     /* Original move-history rules, not FIDE position hashing or automatic draws. */
 
     /* FIFTYMOV: count reversible plies at the end of the retained history window. */
@@ -39,6 +31,5 @@ namespace adjudication {
     const char *endingMessage(unsigned messageOffset);
 
 } // namespace adjudication
-#endif
 
 #endif

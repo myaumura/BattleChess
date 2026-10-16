@@ -1,7 +1,7 @@
 #ifndef BC_COMPUTER_PLAYER_H
 #define BC_COMPUTER_PLAYER_H
 
-#include "search.h"
+#include "Search.h"
 #include <atomic>
 #include <cstdint>
 #include <future>
@@ -9,7 +9,7 @@
 #include <vector>
 
 struct ComputerResult {
-    BCSearchResult search{};
+    search::BCSearchResult search{};
     bool hint = false;
 };
 
@@ -46,7 +46,7 @@ class ComputerPlayer {
     std::future<WorkerResult> worker;
     std::atomic<int> request{0};
     uint32_t &randomState;
-    BCSearchSession searchSession{};
+    search::BCSearchSession searchSession{};
     static uint64_t milliseconds(void *context);
     static int poll(void *context);
 };

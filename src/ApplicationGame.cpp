@@ -106,7 +106,7 @@ void Application::updateComputer() {
         session.pending || !session.promotion.empty() || session.endingAnnounced)
         return;
     if (auto result = computer.takeResult()) {
-        if (!result->search.cancelled && result->search.has_move) {
+        if (!result->search.cancelled && result->search.hasMove) {
             if (result->hint) {
                 hint = result->search.move;
                 hintStarted = SDL_GetTicks();

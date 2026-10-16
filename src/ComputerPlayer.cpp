@@ -87,16 +87,16 @@ void ComputerPlayer::start(const BCGame &game, const std::vector<BCGame> &pastPo
                 throw std::runtime_error("Original opening book returned an invalid ordinal");
             result.move = candidates[ordinal];
             result.variation[0] = result.move;
-            result.has_move = 1;
+            result.hasMove = 1;
         } else {
-            BCSearchLimits limits{hint || level == 0 ? 2U : 23U,
-                                  0,
-                                  seconds,
-                                  milliseconds,
-                                  poll,
-                                  this,
-                                  &searchSession};
-            bc_search_find(&game, &limits, &output.randomState, &result);
+            search::BCSearchLimits limits{hint || level == 0 ? 2U : 23U,
+                                          0,
+                                          seconds,
+                                          milliseconds,
+                                          poll,
+                                          this,
+                                          &searchSession};
+            search::find(&game, &limits, &output.randomState, &result);
         }
         if (request.load() < 0)
             result.cancelled = 1;

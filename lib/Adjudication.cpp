@@ -3,7 +3,7 @@
 
 /* Original: REPEATMO, file offset 0xc60c.
  * Purpose: Identify moves that do not break the original repetition chain. */
-int bc_repeat_move(BCMove move) {
+bool adjudication::repeatMove(BCMove move) {
     return !move.special && !move.captured && move.piece != 6 && move.piece != 0;
 }
 
@@ -46,7 +46,7 @@ namespace adjudication {
      * Purpose: Count consecutive reversible moves in retained history. */
     int fiftyMoves(const BCGame &game) {
         int count = 0;
-        for (auto i = game.historyCount; i && bc_repeat_move(game.history[i - 1]); --i) {
+        for (auto i = game.historyCount; i && repeatMove(game.history[i - 1]); --i) {
             ++count;
         }
         return count;
@@ -63,7 +63,7 @@ namespace adjudication {
         int candidateStart = intervalEnd - 4;
         int historyStart = intervalEnd;
         while (historyStart > 0 && (!searchOnly || candidateStart < historyStart) &&
-               bc_repeat_move(history[historyStart - 1])) {
+               repeatMove(history[historyStart - 1])) {
             --historyStart;
         }
         if (candidateStart < historyStart) {

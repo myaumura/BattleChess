@@ -29,24 +29,24 @@ int main() {
     player.start(game, past, true, 1, 3, false);
     auto book = finish(player);
     assert(randomState == 1u * 0x41c64e6du + 0x3039u);
-    assert(book.search.has_move && book.search.depth == 0 && !book.hint);
+    assert(book.search.hasMove && book.search.depth == 0 && !book.hint);
     assert(!std::memcmp(&game, &initial, sizeof game));
     past.push_back(game);
     assert(bcGameCommitSearchMove(&game, book.search.move));
     player.start(game, past, true, 1, 3, false);
     auto reply = finish(player);
-    assert(reply.search.has_move && reply.search.depth == 0);
+    assert(reply.search.hasMove && reply.search.depth == 0);
     assert(bcGameCommitSearchMove(&game, reply.search.move));
     player.start(initial, {}, true, 0, 3, false);
     auto novice = finish(player);
-    assert(novice.search.has_move && novice.search.depth == 2);
+    assert(novice.search.hasMove && novice.search.depth == 2);
     player.start(initial, {}, false, 1, 3, true);
     auto hint = finish(player);
-    assert(hint.hint && hint.search.has_move && hint.search.depth == 2);
+    assert(hint.hint && hint.search.hasMove && hint.search.depth == 2);
     player.start(initial, {}, false, 9, 1280, false);
     player.force();
     auto forced = finish(player);
-    assert(forced.search.has_move && forced.search.interrupted && !forced.search.cancelled);
+    assert(forced.search.hasMove && forced.search.interrupted && !forced.search.cancelled);
     player.start(initial, {}, false, 9, 1280, false);
     player.cancel();
     assert(!player.busy() && !player.takeResult());
@@ -57,7 +57,7 @@ int main() {
     for (unsigned ply = 0; ply < 24; ++ply) {
         player.start(game, past, false, 0, 3, false);
         auto turn = finish(player);
-        if (!turn.search.has_move)
+        if (!turn.search.hasMove)
             break;
         BCMove legal[BC_GAME_MOVE_CAPACITY];
         size_t count = bcGameLegalMoves(&game, legal);
