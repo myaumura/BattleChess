@@ -19,7 +19,7 @@ endif()
 
 add_library(recovered_core STATIC
     lib/recovered_core.c lib/board.c lib/Game.c lib/book.c lib/Adjudication.cpp
-    lib/time_control.c lib/modem_protocol.c lib/modem_session.c lib/search_moves.c
+    lib/TimeControl.cpp lib/modem_protocol.c lib/modem_session.c lib/search_moves.c
     lib/evaluation.c lib/search.c lib/save_game.c lib/setup_board.c lib/animation.c
     lib/animation_plan.c)
 target_include_directories(recovered_core PUBLIC lib)
@@ -34,6 +34,9 @@ if(BC_BUILD_APP)
             message(FATAL_ERROR "BC_DATA_DIR is incomplete: missing ${input}. See docs/DATA.md.")
         endif()
     endforeach()
+    add_executable(time_control_check tests/TimeControlCheck.cpp)
+    target_link_libraries(time_control_check PRIVATE recovered_core)
+    add_test(NAME time_control_recovery COMMAND time_control_check)
     if(NOT IS_DIRECTORY "${BC_DATA_DIR}/assets")
         message(FATAL_ERROR "BC_DATA_DIR is incomplete: missing assets/. See docs/DATA.md.")
     endif()
@@ -55,7 +58,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    foreach(check game save_game setup_board time_control search_moves evaluation search)
+    foreach(check game save_game setup_board search_moves evaluation search)
         add_executable(${check}_check tests/${check}_check.c)
         target_link_libraries(${check}_check PRIVATE recovered_core)
         add_test(NAME ${check}_recovery COMMAND ${check}_check)

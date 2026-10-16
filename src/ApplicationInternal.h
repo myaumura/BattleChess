@@ -11,7 +11,7 @@
 #include "SDLHelpers.h"
 #include "SetupUI.h"
 #include "TextDialog.h"
-#include "time_control.h"
+#include "TimeControl.h"
 
 struct ApplicationOptions {
     fs::path data, screenshotPath;
@@ -61,7 +61,7 @@ class Application {
     int rendered = 0;
     BCSaveFile saved{};
     BCSaveSettings settings;
-    BCThinkingTime thinkingTime{0, 6};
+    timeControl::BCThinkingTime thinkingTime{0, 6};
     TextDialog textDialog;
     fs::path currentFile;
     float mouseX = 0, mouseY = 0;

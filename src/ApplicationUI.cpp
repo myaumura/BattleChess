@@ -38,7 +38,7 @@ void Application::showAlert(const std::string &value) {
 void Application::openTimeDialog() {
     dialogButton.cancel();
     textDialog.resourceId = 403;
-    textDialog.text = std::to_string(bc_time_dialog_minutes(&thinkingTime));
+    textDialog.text = std::to_string(timeControl::dialogMinutes(&thinkingTime));
     textDialog.selectAll();
     textDialog.open = true;
     require(SDL_StartTextInput(window), "Start time input");
@@ -60,7 +60,7 @@ void Application::acceptTextDialog() {
         return;
     }
     long long minutes = std::strtoll(textDialog.text.c_str(), nullptr, 10);
-    bc_time_set_minutes(&thinkingTime, int32_t(std::clamp(minutes, -1LL, 10001LL)));
+    timeControl::setMinutes(&thinkingTime, int32_t(std::clamp(minutes, -1LL, 10001LL)));
     settings.level = thinkingTime.level;
     textDialog.open = false;
     require(SDL_StopTextInput(window), "Stop time input");
@@ -141,7 +141,7 @@ void Application::receiveFileResult(const FileResult &result) {
     if (loaded.level == 10)
         openTimeDialog();
     else
-        bc_time_select_level(&thinkingTime, loaded.level);
+        timeControl::selectLevel(&thinkingTime, loaded.level);
 }
 
 /* Native OS picker; no original entry point. Preserve the original save data format. */
@@ -220,7 +220,7 @@ void Application::performMenuAction(int m, int item) {
         session.selected = -1;
         session.computerRequested = false;
         computer.start(session.game, session.past, session.bookEligible, settings.level,
-                       bc_time_search_seconds(&thinkingTime), true);
+                       timeControl::searchSeconds(&thinkingTime), true);
     }
     if (m == 1 && item == 1) {
         computer.cancel();
@@ -279,7 +279,7 @@ void Application::performMenuAction(int m, int item) {
     if (m == 3) {
         if (item == 10)
             openTimeDialog();
-        else if (bc_time_select_level(&thinkingTime, unsigned(item)))
+        else if (timeControl::selectLevel(&thinkingTime, unsigned(item)))
             settings.level = thinkingTime.level;
     }
     if (m == 4) {

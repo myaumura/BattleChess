@@ -132,7 +132,7 @@ void Application::updateComputer() {
         session.selected = -1;
         hint.reset();
         computer.start(session.game, session.past, session.bookEligible, settings.level,
-                       bc_time_search_seconds(&thinkingTime), false);
+                       timeControl::searchSeconds(&thinkingTime), false);
     }
 }
 
