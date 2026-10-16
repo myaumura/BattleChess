@@ -20,7 +20,7 @@ endif()
 add_library(recovered_core STATIC
     lib/recovered_core.c lib/board.c lib/Game.c lib/Book.cpp lib/Adjudication.cpp
     lib/TimeControl.cpp lib/ModemProtocol.cpp lib/ModemSession.cpp lib/search_moves.c
-    lib/evaluation.c lib/search.c lib/save_game.c lib/setup_board.c lib/animation.c
+    lib/evaluation.c lib/search.c lib/save_game.c lib/setup_board.c lib/Animation.cpp
     lib/AnimationPlan.cpp)
 target_include_directories(recovered_core PUBLIC lib)
 
@@ -80,7 +80,7 @@ if(BUILD_TESTING)
     target_include_directories(setup_ui_check PRIVATE src)
     target_link_libraries(setup_ui_check PRIVATE recovered_core)
     add_test(NAME setup_ui_recovery COMMAND setup_ui_check)
-    add_executable(animation_check tests/animation_check.c)
+    add_executable(animation_check tests/AnimationCheck.cpp)
     target_link_libraries(animation_check PRIVATE recovered_core)
     add_test(NAME animation_runtime COMMAND animation_check)
     add_executable(animation_mate_test tests/AnimationMateTest.cpp)

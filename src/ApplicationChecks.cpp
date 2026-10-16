@@ -50,7 +50,7 @@ namespace {
         animation.begin(position, move, flat);
         unsigned ticks = 0;
         while (animation.busy() && ticks++ < kMaxAnimationTicks) {
-            animation.tick(animation.scene.previous_ticks + 6);
+            animation.tick(animation.scene.previousTicks + 6);
             if (ticks % 7 == 0)
                 animation.draw();
             if (!screenshotPath.empty() && move.piece == 6 && move.captured == 6 && ticks == 70) {
@@ -86,7 +86,7 @@ namespace {
             animation.speed = speeds[choice];
             reset_board(&position);
             animation.begin(position, {0x34, 0x14, 0, 6, 0}, false);
-            uint32_t started = animation.scene.previous_ticks;
+            uint32_t started = animation.scene.previousTicks;
             while (animation.busy() && durations[choice] < kMaxAnimationTicks) {
                 ++durations[choice];
                 animation.tick(started + durations[choice]);
@@ -95,7 +95,7 @@ namespace {
             assert(animation.scene.board[presentation::engineToDisplay(0x34)]);
             const auto &sprite =
                 animation.scene
-                    .sprites[animation.scene.sprite_at[presentation::engineToDisplay(0x34)]];
+                    .sprites[animation.scene.spriteAt[presentation::engineToDisplay(0x34)]];
             assert(sprite.visible && sprite.square == presentation::engineToDisplay(0x34));
         }
         for (int choice = 1; choice < 5; ++choice) {
@@ -109,7 +109,7 @@ namespace {
         insert_piece(&position, 1, 0, 4);
         insert_piece(&position, 3, 0, 7);
         animation.begin(position, {6, 4, 1, 1, 0}, false);
-        animation.tick(animation.scene.previous_ticks + 12000);
+        animation.tick(animation.scene.previousTicks + 12000);
         assert(!animation.busy());
         assert(animation.scene.board[presentation::engineToDisplay(6)] &&
                animation.scene.board[presentation::engineToDisplay(5)]);

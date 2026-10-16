@@ -2,7 +2,7 @@
 #define BC_ANIMATION_HOST_H
 
 #include <SDL3/SDL.h>
-#include "animation.h"
+#include "Animation.h"
 #include "Game.h"
 #include <array>
 #include <cstddef>
@@ -33,7 +33,7 @@ class AnimationHost {
     bool fast = false;
     // Native session preference: 1x through 2x in quarter steps; outside the original save format.
     double speed = 1;
-    BCAnimation scene{};
+    animation::BCAnimation scene{};
 
   private:
     // SDL resources and extracted animation data.
@@ -43,7 +43,7 @@ class AnimationHost {
     std::vector<uint8_t> pixels;
     std::vector<SDL_Texture *> textures;
     SDL_Texture *background[2]{};
-    std::array<std::vector<BCAnimClip>, 2> combat;
+    std::array<std::vector<animation::BCAnimClip>, 2> combat;
     // Compound moves play one submove at a time.
     BCMove subMoves[2]{};
     size_t moveCount = 0, moveIndex = 0;
@@ -62,7 +62,7 @@ class AnimationHost {
 
     void plan(bool preserve = false);
     void bindRuntimeAssets(bool flat);
-    void initializeSprites(const BCAnimation &previous, const uint8_t *board, bool flat,
+    void initializeSprites(const animation::BCAnimation &previous, const uint8_t *board, bool flat,
                            bool preserve);
     void configureCombat(const uint8_t *board);
     void configureCombatRole(int role, int role0Type, int role1Type);
@@ -80,7 +80,7 @@ class AnimationHost {
     void presentFadeFrame();
 
     // Callbacks bound to the recovered C animation runtime.
-    static BCAnimClip clip(void *context, int group, int sequence);
+    static animation::BCAnimClip clip(void *context, int group, int sequence);
     static const uint8_t *timing(void *context, int displayType, int stepIndex);
     static uint32_t standing(void *context, uint8_t displayByte, int flat);
     static void sound(void *context, unsigned soundIndex, unsigned color, int parameter);

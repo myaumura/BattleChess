@@ -29,7 +29,7 @@ namespace {
 
     // Native platform adapter (no direct original address): resolve a recovered animation group and
     // sequence in the generated catalog.
-    BCAnimClip lookupClip(const char *name, int sequence) {
+    animation::BCAnimClip lookupClip(const char *name, int sequence) {
         for (auto &groupData : animation_groups)
             if (std::strcmp(name, groupData.name) == 0) {
                 if (sequence < 0 || unsigned(sequence) >= groupData.count)
@@ -86,7 +86,7 @@ AnimationHost::~AnimationHost() {
 }
 // Native platform adapter (no direct original address): translate runtime clip requests into
 // generated catalog entries.
-BCAnimClip AnimationHost::clip(void *, int group, int sequence) {
+animation::BCAnimClip AnimationHost::clip(void *, int group, int sequence) {
     if (group == -1)
         return lookupClip("flat_pieces", sequence - 17);
     char name[24];
@@ -125,7 +125,7 @@ void AnimationHost::begin(const Position &position, BCMove move, bool flat) {
         throw std::runtime_error("Animation already active");
     bool preserve = displays(position, flat);
     if (!preserve) {
-        bc_animation_reset(&scene);
+        animation::reset(&scene);
         scene.flat = flat;
         setup_display_board(&position, scene.board);
     }
@@ -137,17 +137,17 @@ void AnimationHost::begin(const Position &position, BCMove move, bool flat) {
     ready = true;
     originalMove = move;
     plan(preserve);
-    previousHostTicks = scene.previous_ticks;
+    previousHostTicks = scene.previousTicks;
     pendingTicks = 0;
 }
 // Native platform adapter (no direct original address): bind extracted assets and sprite state to
 // the recovered animation graph.
 void AnimationHost::plan(bool preserve) {
-    BCAnimation previous = scene;
+    animation::BCAnimation previous = scene;
     uint8_t board[64];
     std::memcpy(board, scene.board, 64);
     bool flat = scene.flat;
-    bc_animation_reset(&scene);
+    animation::reset(&scene);
     scene.flat = flat;
     std::memcpy(scene.board, board, 64);
     bindRuntimeAssets(flat);
@@ -160,8 +160,8 @@ void AnimationHost::plan(bool preserve) {
     std::memcpy(scene.nodes, graph.nodes, sizeof(scene.nodes));
     configureCombat(board);
 
-    scene.previous_ticks = fast ? 0 : uint32_t(SDL_GetTicks() * 60 / 1000);
-    if (bc_animation_activate(&scene, graph.root) < 0)
+    scene.previousTicks = fast ? 0 : uint32_t(SDL_GetTicks() * 60 / 1000);
+    if (animation::activate(&scene, graph.root) < 0)
         throw std::runtime_error("Animation activation failed");
 }
 
@@ -173,28 +173,28 @@ void AnimationHost::bindRuntimeAssets(bool flat) {
     scene.assets.sound = sound;
     scene.assets.fade = fade;
     for (int i = 0; i < 8; ++i) {
-        scene.assets.offset_x[i] = int8_t(animation_offset_x[i]);
-        scene.assets.offset_y[i] = int8_t(animation_offset_y[i]);
-        scene.anchors_y[i] = int16_t((flat ? flat_y : perspective_y)[i]);
+        scene.assets.offsetX[i] = int8_t(animation_offset_x[i]);
+        scene.assets.offsetY[i] = int8_t(animation_offset_y[i]);
+        scene.anchorsY[i] = int16_t((flat ? flat_y : perspective_y)[i]);
     }
 }
 
-void AnimationHost::initializeSprites(const BCAnimation &previous, const uint8_t *board, bool flat,
-                                      bool preserve) {
+void AnimationHost::initializeSprites(const animation::BCAnimation &previous, const uint8_t *board,
+                                      bool flat, bool preserve) {
     if (preserve) {
         std::memcpy(scene.sprites, previous.sprites, sizeof(scene.sprites));
-        std::memcpy(scene.sprite_at, previous.sprite_at, sizeof(scene.sprite_at));
+        std::memcpy(scene.spriteAt, previous.spriteAt, sizeof(scene.spriteAt));
         scene.order = previous.order;
     }
     unsigned spriteIndex = 0;
     for (int displaySquare = 0; displaySquare < 64; ++displaySquare) {
-        scene.anchors_x[displaySquare] = int16_t((flat ? flat_x : perspective_x)[displaySquare]);
+        scene.anchorsX[displaySquare] = int16_t((flat ? flat_x : perspective_x)[displaySquare]);
         if (preserve || !board[displaySquare])
             continue;
-        scene.sprite_at[displaySquare] = spriteIndex;
+        scene.spriteAt[displaySquare] = spriteIndex;
         auto &sprite = scene.sprites[spriteIndex++];
-        sprite.x = sprite.target_x = scene.anchors_x[displaySquare];
-        sprite.y = sprite.target_y = scene.anchors_y[displaySquare >> 3];
+        sprite.x = sprite.targetX = scene.anchorsX[displaySquare];
+        sprite.y = sprite.targetY = scene.anchorsY[displaySquare >> 3];
         sprite.frame = standing(this, board[displaySquare], flat);
         sprite.color = (board[displaySquare] & 64) != 0;
         sprite.square = displaySquare;
@@ -206,7 +206,7 @@ void AnimationHost::initializeSprites(const BCAnimation &previous, const uint8_t
 void AnimationHost::configureCombat(const uint8_t *board) {
     int role0Type = 0, role1Type = 0;
     for (auto &node : scene.nodes)
-        if (node.type == BC_COMBAT) {
+        if (node.type == animation::BC_COMBAT) {
             if (node.dest == 0)
                 role0Type = board[node.source] & 7;
             else
@@ -228,8 +228,7 @@ void AnimationHost::configureCombatRole(int role, int role0Type, int role1Type) 
                                           animation_script_bytes[selection.offset + clipIndex]));
     combat[role].push_back({0, 0});
     scene.assets.combat[role] = combat[role].data();
-    scene.assets.combat_timing[role] =
-        animation_script_bytes + combat_timing[selectionIndex].offset;
+    scene.assets.combatTiming[role] = animation_script_bytes + combat_timing[selectionIndex].offset;
 }
 
 // Native platform adapter (no direct original address): advance the runtime, continue compound
@@ -247,8 +246,7 @@ void AnimationHost::tick(uint32_t ticks) {
     previousHostTicks = ticks;
     while (running && passes) {
         --passes;
-        int result =
-            bc_animation_step(&scene, fast || speed == 1 ? ticks : scene.previous_ticks + 6);
+        int result = animation::step(&scene, fast || speed == 1 ? ticks : scene.previousTicks + 6);
         if (result < 0)
             throw std::runtime_error("Original animation runtime rejected data");
         if (result == 1) {
@@ -264,7 +262,7 @@ void AnimationHost::finishMove() {
     running = false;
     if (originalMove.special && originalMove.piece != 1 && originalMove.piece != 6) {
         int destination = presentation::engineToDisplay(originalMove.to);
-        auto &sprite = scene.sprites[scene.sprite_at[destination]];
+        auto &sprite = scene.sprites[scene.spriteAt[destination]];
         Position promoted{};
         insert_piece(&promoted, originalMove.piece, sprite.color ? 0 : 1, originalMove.to);
         uint8_t board[64];
@@ -290,7 +288,7 @@ void AnimationHost::finishForCheck() {
     bool saved = fast;
     fast = true;
     for (unsigned i = 0; running && i < 20000; ++i)
-        tick(scene.previous_ticks + 6);
+        tick(scene.previousTicks + 6);
     fast = saved;
     if (running)
         throw std::runtime_error("Animation did not terminate");
