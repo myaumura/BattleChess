@@ -39,7 +39,7 @@ if(BC_BUILD_APP)
     endif()
     find_package(SDL3 3.4 REQUIRED CONFIG)
     find_package(Threads REQUIRED)
-    add_library(presentation STATIC lib/presentation.cpp "${BC_DATA_DIR}/original.hpp"
+    add_library(presentation STATIC lib/Presentation.cpp "${BC_DATA_DIR}/original.hpp"
                 "${BC_DATA_DIR}/bitmap_fonts.hpp")
     target_include_directories(presentation PUBLIC lib "${BC_DATA_DIR}")
     add_executable(battlechess src/main.cpp src/Application.cpp src/ApplicationUI.cpp
@@ -119,7 +119,7 @@ if(BUILD_TESTING)
         add_test(NAME launch_screen COMMAND launch_screen_check "${BC_DATA_DIR}"
                  "${CMAKE_CURRENT_BINARY_DIR}/launch.png")
         set_tests_properties(launch_screen PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
-        add_executable(presentation_check tests/presentation_check.cpp)
+        add_executable(presentation_check tests/PresentationCheck.cpp)
         target_link_libraries(presentation_check PRIVATE presentation)
         add_test(NAME presentation_recovery COMMAND presentation_check)
         add_test(NAME animation_integration COMMAND battlechess --data "${BC_DATA_DIR}" --animation-check)

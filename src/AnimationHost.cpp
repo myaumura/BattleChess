@@ -2,7 +2,7 @@
 #include "animation_data.hpp"
 #include "animation_plan.h"
 #include "original.hpp"
-#include "presentation.h"
+#include "Presentation.h"
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -263,7 +263,7 @@ void AnimationHost::tick(uint32_t ticks) {
 void AnimationHost::finishMove() {
     running = false;
     if (originalMove.special && originalMove.piece != 1 && originalMove.piece != 6) {
-        int destination = engine_to_display(originalMove.to);
+        int destination = presentation::engineToDisplay(originalMove.to);
         auto &sprite = scene.sprites[scene.sprite_at[destination]];
         Position promoted{};
         insert_piece(&promoted, originalMove.piece, sprite.color ? 0 : 1, originalMove.to);
@@ -330,7 +330,7 @@ void AnimationHost::fillFrameSurface(SDL_Surface *surface, unsigned frame, unsig
                 for (int phaseIndex = 0; phaseIndex <= fadePhase; ++phaseIndex)
                     pixel |= (uint16_t(~fadeMasks[(phaseIndex + wordIndex) & 15]) >> bitShift) & 3;
             }
-            pixel = original_pixel(pixel, color ? 0 : 1);
+            pixel = presentation::pixel(pixel, color ? 0 : 1);
             auto *rgba = static_cast<uint8_t *>(surface->pixels) + y * surface->pitch + 4 * x;
             rgba[0] = rgba[1] = rgba[2] = pixel == 1 ? 0 : 255;
             rgba[3] = pixel == 3 ? 0 : 255;

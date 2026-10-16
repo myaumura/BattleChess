@@ -1,4 +1,4 @@
-#include "presentation.h"
+#include "Presentation.h"
 #include "original.hpp"
 #include <cassert>
 #include <cstdio>
@@ -13,21 +13,22 @@ int main() {
             for (int col = 0; col < 8; ++col) {
                 int x = (xs[row * 9 + col] + xs[row * 9 + col + 1]) / 2;
                 int y = (ys[row] + ys[row + 1]) / 2;
-                assert(original_hit_square(x, y, flat) == row * 8 + col);
-                assert(original_hit_square(xs[row * 9 + col], ys[row], flat) == row * 8 + col);
+                assert(presentation::hitSquare(x, y, flat) == row * 8 + col);
+                assert(presentation::hitSquare(xs[row * 9 + col], ys[row], flat) == row * 8 + col);
             }
-        assert(original_hit_square(-1, ys[0], flat) == -1);
-        assert(original_hit_square(xs[0], ys[0] - 1, flat) == -1);
-        assert(original_hit_square(xs[0], ys[8], flat) == -1);
-        assert(original_hit_square(xs[8], ys[0], flat) == -1);
+        assert(presentation::hitSquare(-1, ys[0], flat) == -1);
+        assert(presentation::hitSquare(xs[0], ys[0] - 1, flat) == -1);
+        assert(presentation::hitSquare(xs[0], ys[8], flat) == -1);
+        assert(presentation::hitSquare(xs[8], ys[0], flat) == -1);
     }
     for (int i = 0; i < 64; ++i)
-        assert(engine_to_display(display_to_engine(i)) == i);
+        assert(presentation::engineToDisplay(presentation::displayToEngine(i)) == i);
     for (unsigned byte = 0; byte < 256; ++byte)
         for (int pair = 0; pair < 4; ++pair) {
             auto pixel = uint8_t((byte >> (pair * 2)) & 3);
-            assert(original_pixel(pixel, 1) == ((opponent_pixel_bytes[byte] >> (pair * 2)) & 3));
-            assert(original_pixel(pixel, 0) == pixel);
+            assert(presentation::pixel(pixel, 1) ==
+                   ((opponent_pixel_bytes[byte] >> (pair * 2)) & 3));
+            assert(presentation::pixel(pixel, 0) == pixel);
         }
     assert(perspective_shapes[6 | (3 << 3)] - 17 == 37); // a-file rook facing inward
     assert(flat_shapes[3] - 17 == 2);                    // knight, not queen

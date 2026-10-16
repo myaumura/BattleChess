@@ -1,6 +1,6 @@
 #include "ApplicationInternal.h"
 #include "MacBitmapFont.h"
-#include "presentation.h"
+#include "Presentation.h"
 #include "Adjudication.h"
 #include <cstdlib>
 #include <stdexcept>
@@ -460,9 +460,10 @@ void Application::handlePointerPress(int x, int y) {
     }
     if (menu >= 0)
         return;
-    int display = original_hit_square(x, y - 20, flat);
+    int display = presentation::hitSquare(x, y - 20, flat);
     if (editing) {
-        if (auto error = setup.click(x, y - 20, display < 0 ? -1 : display_to_engine(display)))
+        if (auto error =
+                setup.click(x, y - 20, display < 0 ? -1 : presentation::displayToEngine(display)))
             showAlert(error);
         return;
     }

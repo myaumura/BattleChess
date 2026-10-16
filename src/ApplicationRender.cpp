@@ -1,14 +1,14 @@
 #include "ApplicationInternal.h"
 #include "MacBitmapFont.h"
 #include "hint_outline.h"
-#include "presentation.h"
+#include "Presentation.h"
 #include <cstdlib>
 #include <stdexcept>
 
 /* Original: DRAWSQUA, file offset 0xb62e. Outline the selected board square
  * using the original perspective/flat polygon and doubled edge path. */
 static void drawSelection(SDL_Renderer *renderer, int square, bool flat, unsigned pen = 0) {
-    int displaySquare = engine_to_display(square), row = displaySquare / 8,
+    int displaySquare = presentation::engineToDisplay(square), row = displaySquare / 8,
         column = displaySquare % 8;
     const int *xCoordinates = flat ? flat_hit_x : perspective_hit_x;
     const int *yCoordinates = flat ? flat_hit_y : perspective_hit_y;
@@ -96,7 +96,7 @@ void Application::renderBoard() {
                 if (shape < 0 || shape >= count)
                     throw std::runtime_error("Invalid original shape selector");
                 auto s = (flat ? flat_piece_shapes : standing_shapes)[shape];
-                int side = shown.board[display_to_engine(i)].side;
+                int side = shown.board[presentation::displayToEngine(i)].side;
                 auto &t = (flat ? textures.flatPieces : textures.standing)[side * count + shape];
                 drawTexture(rendererPtr, t.get(), (flat ? flat_x : perspective_x)[i] - s.hx,
                             20 + (flat ? flat_y : perspective_y)[row] - s.hy, s.width, s.height);

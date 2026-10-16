@@ -1,5 +1,5 @@
 #include "GameSession.h"
-#include "presentation.h"
+#include "Presentation.h"
 
 /* Native session initializer; no direct original entry point. Start from
  * RESETGAM (file offset 0x5724) with empty undo/presentation state. */
@@ -11,8 +11,8 @@ GameSession::GameSession() {
  * Keep an undo snapshot and stage presentation only after a legal move commits. */
 bool GameSession::apply(BCMove move, bool animate, bool computerMove) {
     BCGame before = game;
-    bool committed = computerMove ? bcGameCommitSearchMove(&game, move)
-                                  : bcGameApply(&game, move, nullptr);
+    bool committed =
+        computerMove ? bcGameCommitSearchMove(&game, move) : bcGameApply(&game, move, nullptr);
     if (committed) {
         computerRequested = false;
         endingAnnounced = false;
@@ -33,7 +33,7 @@ bool GameSession::apply(BCMove move, bool animate, bool computerMove) {
 void GameSession::click(int display) {
     if (display < 0)
         return;
-    int square = display_to_engine(display);
+    int square = presentation::displayToEngine(display);
     if (selected >= 0) {
         BCMove moves[80];
         auto moveCount = bcGameLegalMoves(&game, moves);

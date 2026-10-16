@@ -1,5 +1,5 @@
 #include "ApplicationInternal.h"
-#include "presentation.h"
+#include "Presentation.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
@@ -68,7 +68,7 @@ namespace {
                 " victim=" + std::to_string(move.captured) + " from=" + std::to_string(move.from) +
                 " to=" + std::to_string(move.to) + " head=" + std::to_string(animation.scene.head) +
                 " type=" + std::to_string(animation.scene.active[animation.scene.head].type));
-        int destination = engine_to_display(move.to);
+        int destination = presentation::engineToDisplay(move.to);
         if (!animation.scene.board[destination])
             throw std::runtime_error("Animation lost moving piece");
         ++cases;
@@ -92,10 +92,11 @@ namespace {
                 animation.tick(started + durations[choice]);
             }
             assert(!animation.busy());
-            assert(animation.scene.board[engine_to_display(0x34)]);
+            assert(animation.scene.board[presentation::engineToDisplay(0x34)]);
             const auto &sprite =
-                animation.scene.sprites[animation.scene.sprite_at[engine_to_display(0x34)]];
-            assert(sprite.visible && sprite.square == engine_to_display(0x34));
+                animation.scene
+                    .sprites[animation.scene.sprite_at[presentation::engineToDisplay(0x34)]];
+            assert(sprite.visible && sprite.square == presentation::engineToDisplay(0x34));
         }
         for (int choice = 1; choice < 5; ++choice) {
             assert(durations[choice] < durations[choice - 1]);
@@ -110,10 +111,10 @@ namespace {
         animation.begin(position, {6, 4, 1, 1, 0}, false);
         animation.tick(animation.scene.previous_ticks + 12000);
         assert(!animation.busy());
-        assert(animation.scene.board[engine_to_display(6)] &&
-               animation.scene.board[engine_to_display(5)]);
-        assert(!animation.scene.board[engine_to_display(4)] &&
-               !animation.scene.board[engine_to_display(7)]);
+        assert(animation.scene.board[presentation::engineToDisplay(6)] &&
+               animation.scene.board[presentation::engineToDisplay(5)]);
+        assert(!animation.scene.board[presentation::engineToDisplay(4)] &&
+               !animation.scene.board[presentation::engineToDisplay(7)]);
         animation.speed = 1;
         animation.fast = savedFast;
         animation.soundEnabled = savedSound;
@@ -402,8 +403,8 @@ void Application::preparePromotionPosition() {
 void Application::checkPromotionSelection() {
     session = GameSession();
     preparePromotionPosition();
-    session.click(engine_to_display(0x60));
-    session.click(engine_to_display(0x70));
+    session.click(presentation::engineToDisplay(0x60));
+    session.click(presentation::engineToDisplay(0x70));
     if (session.promotion.size() != 4)
         throw std::runtime_error("Promotion chooser failed");
     syncAnimation();
@@ -571,8 +572,8 @@ void Application::checkCheckmateReset() {
     resetGame();
     for (auto pair : std::initializer_list<std::pair<int, int>>{
              {0x15, 0x25}, {0x64, 0x44}, {0x16, 0x36}, {0x73, 0x37}}) {
-        session.click(engine_to_display(pair.first));
-        session.click(engine_to_display(pair.second));
+        session.click(presentation::engineToDisplay(pair.first));
+        session.click(presentation::engineToDisplay(pair.second));
         syncAnimation();
         animation.finishForCheck();
     }
@@ -644,12 +645,12 @@ void Application::checkAboutAndPromotionWalk() {
     resetGame();
     flat = false;
     preparePromotionPosition();
-    session.click(engine_to_display(0x60));
-    session.click(engine_to_display(0x70));
+    session.click(presentation::engineToDisplay(0x60));
+    session.click(presentation::engineToDisplay(0x70));
     syncAnimation();
     animation.finishForCheck();
     assert(session.promotionWalk && session.game.position.board[0x60].piece == 6 &&
-           animation.scene.board[engine_to_display(0x70)]);
+           animation.scene.board[presentation::engineToDisplay(0x70)]);
 }
 
 void Application::checkThinkingTime() {

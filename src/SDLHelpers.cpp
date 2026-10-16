@@ -1,6 +1,6 @@
 #include "SDLHelpers.h"
 #include "MacBitmapFont.h"
-#include "presentation.h"
+#include "Presentation.h"
 #include <array>
 #include <fstream>
 #include <stdexcept>
@@ -90,7 +90,7 @@ std::vector<Texture> loadPieceTextures(SDL_Renderer *renderer, const fs::path &p
             require(bool(image), "Shape surface");
             for (int y = 0; y < shape.height; ++y)
                 for (int x = 0; x < shape.width; ++x) {
-                    auto pixel = original_pixel(
+                    auto pixel = presentation::pixel(
                         (bytes[shape.offset + y * stride + x / 4] >> (6 - 2 * (x % 4))) & 3, side);
                     auto *rgba = static_cast<Uint8 *>(image->pixels) + y * image->pitch + 4 * x;
                     rgba[0] = rgba[1] = rgba[2] = pixel == 1 ? 0 : 255;
