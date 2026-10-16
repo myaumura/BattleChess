@@ -1,5 +1,5 @@
 #include "Search.h"
-#include "search_moves.h"
+#include "SearchMoves.h"
 #include "Evaluation.h"
 #include "Adjudication.h"
 #include <stdlib.h>
@@ -319,7 +319,7 @@ namespace search {
             }
             if (previous.piece && previous.piece != 1) {
                 frame->phase = 1;
-                if (bc_search_captures_to(&search->game, previous.to, visitMove, search))
+                if (searchMoves::capturesTo(&search->game, previous.to, visitMove, search))
                     return;
             }
             frame->phase = 2;
@@ -334,25 +334,25 @@ namespace search {
             for (int i = 1; i <= position->last_piece[position->opponent]; ++i) {
                 PieceEntry piece = position->pieces[position->opponent][i];
                 if (piece.piece && (piece.square != previous.to || !previous.piece) &&
-                    bc_search_captures_to(&search->game, piece.square, visitMove, search))
+                    searchMoves::capturesTo(&search->game, piece.square, visitMove, search))
                     return;
             }
             int pawn = search->advancedPawn[ply];
             if (frame->quiescent && pawn >= 0 && position->board[pawn].side == position->side &&
                 position->board[pawn].piece == 6 &&
-                bc_search_quiet_from(&search->game, (unsigned)pawn, visitMove, search))
+                searchMoves::quietFrom(&search->game, (unsigned)pawn, visitMove, search))
                 return;
             if (!frame->quiescent) {
-                if (bc_search_castles(&search->game, visitMove, search))
+                if (searchMoves::castles(&search->game, visitMove, search))
                     return;
                 for (int i = position->last_piece[position->side]; i >= 0; --i) {
                     PieceEntry piece = position->pieces[position->side][i];
                     if (piece.piece &&
-                        bc_search_quiet_from(&search->game, piece.square, visitMove, search))
+                        searchMoves::quietFrom(&search->game, piece.square, visitMove, search))
                         return;
                 }
             }
-            bc_search_en_passant(&search->game, visitMove, search);
+            searchMoves::enPassant(&search->game, visitMove, search);
         }
         /* Original SEARCH, file offset 0x163f2: stand-pat, mate/stalemate scores,
          * selective generation and killer update; original depth ceiling is 24 plies. */
