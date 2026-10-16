@@ -216,13 +216,13 @@ void Application::checkModemRemoteMove() {
         require(session.game.position.board[0x44].piece == 6 &&
                     session.game.position.board[0x34].piece == 6,
                 "Modem remote move");
-        BCSaveFile candidate{};
+        saveGame::BCSaveFile candidate{};
         Position restored{};
-        BCSaveSettings restoredSettings{};
-        require(bc_save_encode(&candidate, &session.game.position, &settings) &&
-                    bc_save_decode(&restored, &restoredSettings, candidate.bytes,
-                                   sizeof candidate.bytes) &&
-                    restoredSettings.black_player == 2,
+        saveGame::BCSaveSettings restoredSettings{};
+        require(saveGame::encode(&candidate, &session.game.position, &settings) &&
+                    saveGame::decode(&restored, &restoredSettings, candidate.bytes,
+                                     sizeof candidate.bytes) &&
+                    restoredSettings.blackPlayer == 2,
                 "Modem save control");
         modemCheckStage = ModemCheckStage::remotePromotion;
     }
@@ -233,7 +233,7 @@ void Application::checkModemPromotion() {
         session.game.position.board[0].piece == 3 && session.game.position.board[0].side == 1 &&
         session.past.size() == 1) {
         require(remotePromotion.empty() && !remotePromotionPiece, "Remote promotion consumed");
-        settings.white_player = 2;
+        settings.whitePlayer = 2;
         waitingForRemoteEnd = true;
         session.endingAnnounced = true;
         modemCheckStage = ModemCheckStage::whiteQuit;
@@ -241,19 +241,19 @@ void Application::checkModemPromotion() {
 }
 
 void Application::checkModemWhiteQuit() {
-    if (modemCheckStage == ModemCheckStage::whiteQuit && settings.white_player == 0) {
-        require(settings.black_player == 2, "Remote quit clears white first");
+    if (modemCheckStage == ModemCheckStage::whiteQuit && settings.whitePlayer == 0) {
+        require(settings.blackPlayer == 2, "Remote quit clears white first");
         modemCheckStage = ModemCheckStage::blackQuit;
         std::cout << "Remote quit white-first passed\n" << std::flush;
     }
 }
 
 void Application::checkModemBlackAndLocalQuit() {
-    if (modemCheckStage == ModemCheckStage::blackQuit && settings.black_player == 0) {
+    if (modemCheckStage == ModemCheckStage::blackQuit && settings.blackPlayer == 0) {
         require(!waitingForRemoteEnd && session.past.empty() &&
                     session.game.position.board[0x14].piece == 6,
                 "Quit exits terminal wait");
-        settings.black_player = 2;
+        settings.blackPlayer = 2;
         alertId = 0;
         animation.cancel();
         session.pending.reset();
@@ -713,7 +713,7 @@ void Application::checkLoadedPlayerModes() {
     std::error_code humanSaveError;
     fs::remove(humanSave, humanSaveError);
     currentFile.clear();
-    assert(settings.white_player == 0 && session.computerRequested && !session.bookEligible);
+    assert(settings.whitePlayer == 0 && session.computerRequested && !session.bookEligible);
     performMenuAction(2, 3);
     auto computerSave =
         fs::temp_directory_path() / ("battlechess-computer-" + std::to_string(SDL_GetTicksNS()));
@@ -723,12 +723,12 @@ void Application::checkLoadedPlayerModes() {
     std::error_code computerSaveError;
     fs::remove(computerSave, computerSaveError);
     currentFile.clear();
-    assert(settings.white_player == 1 && !session.computerRequested && !session.bookEligible);
+    assert(settings.whitePlayer == 1 && !session.computerRequested && !session.bookEligible);
 }
 
 void Application::checkForcedComputerMove() {
     performMenuAction(1, 0);
-    assert(settings.white_player == 1 && session.computerRequested);
+    assert(settings.whitePlayer == 1 && session.computerRequested);
     updateComputer();
     waitForComputerResult();
     assert(!computer.busy() && session.past.size() == 1 && session.pending);
@@ -738,7 +738,7 @@ void Application::checkForcedComputerMove() {
 
 void Application::checkMoveHintAndHistory() {
     performMenuAction(2, 2);
-    assert(settings.white_player == 0);
+    assert(settings.whitePlayer == 0);
     auto beforeHint = session.game;
     performMenuAction(1, 3);
     waitForComputerResult();

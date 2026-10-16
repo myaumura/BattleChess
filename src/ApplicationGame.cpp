@@ -7,13 +7,13 @@
 
 /* Native player-settings lookup for GETSETTI 0x74b4. Retain original control
  * codes (Human 0, Mac 1, Modem 2) when deciding whose turn to schedule. */
-uint8_t playerForSide(const BCSaveSettings &settings, unsigned side) {
-    return side ? settings.black_player : settings.white_player;
+uint8_t playerForSide(const saveGame::BCSaveSettings &settings, unsigned side) {
+    return side ? settings.blackPlayer : settings.whitePlayer;
 }
 
 /* SENDBOAR 0x112c2: only the original 33-byte FILLSAVE body. */
 void Application::sendBoard() {
-    if (modem.connected() && (settings.white_player == 2 || settings.black_player == 2)) {
+    if (modem.connected() && (settings.whitePlayer == 2 || settings.blackPlayer == 2)) {
         uint8_t board[33];
         fill_save(&session.game.position, board);
         modem.packet(0xa1, board, sizeof board);
@@ -28,7 +28,7 @@ void Application::resetGame() {
     computerEnding = 0;
     animation.cancel();
     session = GameSession();
-    session.computerRequested = settings.white_player == 1;
+    session.computerRequested = settings.whitePlayer == 1;
     saved = {};
     currentFile.clear();
     remotePromotion.clear();
@@ -40,8 +40,8 @@ void Application::resetGame() {
  * committed move once, using its saved pre-move position. */
 /* DOWALK 0xd3bc / FUN0x7630 send to a modem opponent, never echo remote turns. */
 void Application::sendMove(BCMove move, unsigned movingSide) {
-    if (modem.connected() && (movingSide ? settings.white_player : settings.black_player) == 2 &&
-        (movingSide ? settings.black_player : settings.white_player) != 2) {
+    if (modem.connected() && (movingSide ? settings.whitePlayer : settings.blackPlayer) == 2 &&
+        (movingSide ? settings.blackPlayer : settings.whitePlayer) != 2) {
         uint8_t squares[] = {uint8_t(move.to), uint8_t(move.from)};
         modem.packet(0xa2, squares, 2);
         if (move.special && move.piece != 1 && move.piece != 6)
@@ -67,7 +67,7 @@ void Application::syncAnimation() {
  * presentation, animate the captured king, then show the original ending message. */
 /* WAITTOEN 0x3b50: exchange AA before the terminal reset. */
 void Application::sendEnding() {
-    if (modem.connected() && (settings.white_player == 2 || settings.black_player == 2))
+    if (modem.connected() && (settings.whitePlayer == 2 || settings.blackPlayer == 2))
         modem.text(std::string("\xaa\x04\xca\x34", 4));
 }
 
@@ -116,7 +116,7 @@ void Application::updateComputer() {
                     throw std::runtime_error("Original computer returned an illegal move");
                 session.computerRequested =
                     playerForSide(settings, session.game.position.side) == 1;
-                if (settings.white_player == settings.black_player)
+                if (settings.whitePlayer == settings.blackPlayer)
                     computerEnding = adjudication::computerResignation(
                         session.game, int(session.past.size()), result->search.score);
                 if (computerEnding) {
@@ -142,16 +142,16 @@ void Application::updateModem() {
     bool allowed =
         !editing && !fileWaiting && (!alertId || session.endingAnnounced) && !textDialog.open;
     if (auto result =
-            modem.update(allowed && (settings.white_player == 2 || settings.black_player == 2))) {
+            modem.update(allowed && (settings.whitePlayer == 2 || settings.blackPlayer == 2))) {
         if (quitting)
             return;
         for (const auto &line : result->messages) {
             /* READBLOC 0x1122c: original strncmp length20, white-first order. */
             if (line.compare(0, 20, "Your Opponent just quit", 20) == 0) {
-                if (settings.white_player == 2)
-                    settings.white_player = 0;
-                else if (settings.black_player == 2)
-                    settings.black_player = 0;
+                if (settings.whitePlayer == 2)
+                    settings.whitePlayer = 0;
+                else if (settings.blackPlayer == 2)
+                    settings.blackPlayer = 0;
                 remotePromotion.clear();
                 remotePromotionPiece = 0;
             }
@@ -211,7 +211,7 @@ void Application::updateModem() {
         }
     }
     if (waitingForRemoteEnd &&
-        (modem.ended() || (settings.white_player != 2 && settings.black_player != 2))) {
+        (modem.ended() || (settings.whitePlayer != 2 && settings.blackPlayer != 2))) {
         waitingForRemoteEnd = false;
         alertId = confirmAction = 0;
         resetGame();

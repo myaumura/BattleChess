@@ -163,7 +163,7 @@ void Application::renderMenus() {
                 label = animation.soundEnabled ? "Turn Sound Off" : "Turn Sound On";
             if (menu == 2 && i == 1)
                 label = flat ? "Switch to 3D Board" : "Switch to 2D Board";
-            if ((menu == 2 && (i == 2 + settings.white_player || i == 5 + settings.black_player)) ||
+            if ((menu == 2 && (i == 2 + settings.whitePlayer || i == 5 + settings.blackPlayer)) ||
                 (menu == 3 && i == settings.level) || (menu == 6 && i == 2 && autoAnswer))
                 drawSystemText(rendererPtr, menuX[menu] + 4, (chicago_available ? 22 : 26) + i * 18,
                                "+");

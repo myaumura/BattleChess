@@ -127,7 +127,7 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
 /* Quit 0x2cd4/0x3cbe: both native quit paths send the original modem line. */
 void Application::requestQuit() {
     if (!quitting && modem.connected() &&
-        (settings.white_player == 2 || settings.black_player == 2)) {
+        (settings.whitePlayer == 2 || settings.blackPlayer == 2)) {
         quitting = true;
         quitDeadline = SDL_GetTicks() + 2000;
         modem.quit();
@@ -219,7 +219,7 @@ int Application::run() {
     modemCheckDeadline = SDL_GetTicks() + 45000;
     if (options.modemCheck) {
         require(modem.connected(), "--modem-check requires --serial DEVICE");
-        settings.white_player = settings.black_player = 0;
+        settings.whitePlayer = settings.blackPlayer = 0;
         performMenuAction(2, 7);
     }
     while (running) {

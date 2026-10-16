@@ -7,7 +7,7 @@
 #include "GameSession.h"
 #include "ModemHost.h"
 #include "ResourceDialog.h"
-#include "save_game.h"
+#include "SaveGame.h"
 #include "SDLHelpers.h"
 #include "SetupUI.h"
 #include "TextDialog.h"
@@ -59,8 +59,8 @@ class Application {
     bool running = true, quitting = false;
     Uint64 quitDeadline = 0;
     int rendered = 0;
-    BCSaveFile saved{};
-    BCSaveSettings settings;
+    saveGame::BCSaveFile saved{};
+    saveGame::BCSaveSettings settings;
     timeControl::BCThinkingTime thinkingTime{0, 6};
     TextDialog textDialog;
     fs::path currentFile;
@@ -156,7 +156,7 @@ class Application {
     void waitForComputerResult();
 };
 
-uint8_t playerForSide(const BCSaveSettings &, unsigned side);
+uint8_t playerForSide(const saveGame::BCSaveSettings &, unsigned side);
 int checkAnimation(AnimationHost &, SDL_Renderer *, const fs::path &screenshotPath);
 
 #endif

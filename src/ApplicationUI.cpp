@@ -78,11 +78,11 @@ void Application::handleTextKey(SDL_Keycode key, SDL_Keymod modifiers) {
 /* Native file adapter for SAVEREQ (file offset 0x8d34). Preserve opaque
  * original bytes and change the active filename only after an atomic write. */
 void Application::saveGame(const fs::path &path) {
-    BCSaveFile candidate = saved;
-    settings.board_2d = flat;
+    saveGame::BCSaveFile candidate = saved;
+    settings.board2d = flat;
     settings.sound = animation.soundEnabled;
-    if (!bc_save_encode(&candidate, &session.game.position, &settings) ||
-        !bc_save_write(path.string().c_str(), &candidate)) {
+    if (!saveGame::encode(&candidate, &session.game.position, &settings) ||
+        !saveGame::write(path.string().c_str(), &candidate)) {
         showAlert("Unable to save game.");
         return;
     }
@@ -104,16 +104,16 @@ void Application::receiveFileResult(const FileResult &result) {
         saveGame(result.path);
         return;
     }
-    BCSaveFile candidate{};
+    saveGame::BCSaveFile candidate{};
     Position position{};
-    BCSaveSettings loaded{};
-    if (!bc_save_read(result.path.c_str(), &candidate, &position, &loaded)) {
+    saveGame::BCSaveSettings loaded{};
+    if (!saveGame::read(result.path.c_str(), &candidate, &position, &loaded)) {
         showAlert("Unable to open game.");
         return;
     }
     // Preserve unsupported mode data by refusing the load, rather than changing the game
     // silently.
-    if (loaded.white_player > 2 || loaded.black_player > 2) {
+    if (loaded.whitePlayer > 2 || loaded.blackPlayer > 2) {
         showAlert("Unsupported player control in saved game.");
         return;
     }
@@ -133,7 +133,7 @@ void Application::receiveFileResult(const FileResult &result) {
     saved = candidate;
     sendBoard();
     settings = loaded;
-    flat = loaded.board_2d;
+    flat = loaded.board2d;
     animation.soundEnabled = loaded.sound;
     currentFile = result.path;
     // GETSETTI (0x74b4) invokes SETLEVEL. Custom minutes are not stored in
@@ -254,9 +254,9 @@ void Application::performMenuAction(int m, int item) {
         hint.reset();
         session.selected = -1;
         if (item < 5)
-            settings.white_player = uint8_t(item - 2);
+            settings.whitePlayer = uint8_t(item - 2);
         else
-            settings.black_player = uint8_t(item - 5);
+            settings.blackPlayer = uint8_t(item - 5);
         if (item == 4 || item == 7)
             modem.text("ATE\r");
         session.computerRequested = playerForSide(settings, session.game.position.side) == 1;
@@ -318,7 +318,7 @@ void Application::performMenuAction(int m, int item) {
 void Application::dismissAlert(int item) {
     dialogButton.cancel();
     if (item == 1 && confirmAction == 3 && modem.connected() &&
-        (settings.white_player == 2 || settings.black_player == 2) && !modem.ended()) {
+        (settings.whitePlayer == 2 || settings.blackPlayer == 2) && !modem.ended()) {
         waitingForRemoteEnd = true;
         return;
     }
