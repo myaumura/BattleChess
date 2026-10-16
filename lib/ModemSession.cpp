@@ -147,7 +147,7 @@ namespace modemSession {
                 }
                 if ((result = readBytes(session, bytes + 2, size - 2)))
                     return result;
-                if (!bc_modem_frame_valid(bytes, size)) {
+                if (!modemProtocol::frameValid(bytes, size)) {
                     flushInput(session);
                     session->receiveError = 1;
                     return -1;
@@ -155,9 +155,9 @@ namespace modemSession {
                 if (bytes[0] == 0xaa)
                     session->ended = 1;
                 else if (bytes[0] == 0xa6) {
-                    uint8_t reply[BC_MODEM_FRAME_CAPACITY];
+                    uint8_t reply[modemProtocol::BC_MODEM_FRAME_CAPACITY];
                     size_t length =
-                        bc_modem_encode(reply, session->receiveError ? 0xa4 : 0xa5, 0, 0);
+                        modemProtocol::encode(reply, session->receiveError ? 0xa4 : 0xa5, 0, 0);
                     if ((result = write(session, reply, length)))
                         return result;
                 } else
@@ -196,7 +196,7 @@ namespace modemSession {
     /* SENDBLOC 0x10ede: preserves shared caller buffer and original five-response
      * counter (even a fifth-response ACK reaches the original failure alert). */
     int sendBlock(BCModemSession *session, uint8_t bytes[256]) {
-        if (!session || !bytes || !bc_modem_frame_valid(bytes, bytes[1] & 0x7f))
+        if (!session || !bytes || !modemProtocol::frameValid(bytes, bytes[1] & 0x7f))
             return -2;
         size_t bodySize = (bytes[1] - 2) & 0x7f;
         uint8_t sums[2] = {bytes[bodySize], bytes[bodySize + 1]};

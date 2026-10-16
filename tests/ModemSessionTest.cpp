@@ -117,7 +117,7 @@ int main(void) {
     modemSession::BCModemSession session = {slave, 0, 0, message, &messages, 0, 0};
     uint8_t bytes[256] = {};
     const uint8_t squares[] = {0x34, 0x14};
-    assert(bc_modem_encode(bytes, 0xa2, squares, 2) == 6);
+    assert(modemProtocol::encode(bytes, 0xa2, squares, 2) == 6);
     assert(modemSession::sendBlock(&session, bytes) == 0);
     assert(modemSession::write(&session, (const uint8_t *)"ATE\r", 4) == 0);
     int result;

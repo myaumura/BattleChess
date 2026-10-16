@@ -35,7 +35,7 @@ bool ModemHost::busy() const {
 void ModemHost::packet(uint8_t type, const uint8_t *payload, size_t size) {
     Job job{};
     job.operation = Operation::sendPacket;
-    job.size = bc_modem_encode(job.bytes.data(), type, payload, size);
+    job.size = modemProtocol::encode(job.bytes.data(), type, payload, size);
     if (job.size)
         outgoingJobs.push_back(job);
 }

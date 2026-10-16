@@ -19,7 +19,7 @@ endif()
 
 add_library(recovered_core STATIC
     lib/recovered_core.c lib/board.c lib/Game.c lib/Book.cpp lib/Adjudication.cpp
-    lib/TimeControl.cpp lib/modem_protocol.c lib/ModemSession.cpp lib/search_moves.c
+    lib/TimeControl.cpp lib/ModemProtocol.cpp lib/ModemSession.cpp lib/search_moves.c
     lib/evaluation.c lib/search.c lib/save_game.c lib/setup_board.c lib/animation.c
     lib/animation_plan.c)
 target_include_directories(recovered_core PUBLIC lib)
@@ -70,7 +70,7 @@ if(BUILD_TESTING)
     target_compile_definitions(modem_session_test PRIVATE _XOPEN_SOURCE=600 _DEFAULT_SOURCE)
     target_link_libraries(modem_session_test PRIVATE recovered_core)
     add_test(NAME modem_session_recovery COMMAND modem_session_test)
-    add_executable(modem_protocol_test tests/modem_protocol_test.c)
+    add_executable(modem_protocol_test tests/ModemProtocolTest.cpp)
     target_link_libraries(modem_protocol_test PRIVATE recovered_core)
     add_test(NAME modem_protocol_recovery COMMAND modem_protocol_test)
     add_executable(hint_outline_check tests/hint_outline_check.cpp src/hint_outline.cpp)

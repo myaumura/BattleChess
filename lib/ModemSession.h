@@ -1,6 +1,6 @@
 #ifndef BC_MODEM_SESSION_H
 #define BC_MODEM_SESSION_H
-#include "modem_protocol.h"
+#include "ModemProtocol.h"
 
 namespace modemSession {
     struct BCModemSession {
