@@ -1,5 +1,5 @@
 #include "ComputerPlayer.h"
-#include "book.h"
+#include "Book.h"
 #include "original.hpp"
 #include <chrono>
 #include <stdexcept>
@@ -79,8 +79,8 @@ void ComputerPlayer::start(const BCGame &game, const std::vector<BCGame> &pastPo
         auto &result = output.result.search;
         uint8_t ordinal = 0;
         if (ordinals &&
-            book_move(original_opening_book, sizeof original_opening_book, ordinals->data(),
-                      ordinals->size(), &output.randomState, &ordinal)) {
+            openingBook::move(original_opening_book, sizeof original_opening_book, ordinals->data(),
+                              ordinals->size(), &output.randomState, &ordinal)) {
             BCMove candidates[BC_GAME_MOVE_CAPACITY];
             size_t count = bcGamePseudoMoves(&game, candidates);
             if (ordinal >= count)

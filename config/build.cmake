@@ -18,7 +18,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 add_library(recovered_core STATIC
-    lib/recovered_core.c lib/board.c lib/Game.c lib/book.c lib/Adjudication.cpp
+    lib/recovered_core.c lib/board.c lib/Game.c lib/Book.cpp lib/Adjudication.cpp
     lib/TimeControl.cpp lib/modem_protocol.c lib/modem_session.c lib/search_moves.c
     lib/evaluation.c lib/search.c lib/save_game.c lib/setup_board.c lib/animation.c
     lib/animation_plan.c)
@@ -101,7 +101,7 @@ if(BUILD_TESTING)
         target_include_directories(computer_player_check PRIVATE src)
         target_link_libraries(computer_player_check PRIVATE recovered_core presentation Threads::Threads)
         add_test(NAME computer_player_recovery COMMAND computer_player_check)
-        add_executable(book_check tests/book_check.c)
+        add_executable(book_check tests/BookCheck.cpp)
         target_link_libraries(book_check PRIVATE recovered_core)
         add_test(NAME original_book COMMAND book_check "${BC_DATA_DIR}/opening_book.bin")
         add_executable(resource_dialog_check tests/resource_dialog_check.cpp src/ResourceDialog.cpp
