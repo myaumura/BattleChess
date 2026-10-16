@@ -18,7 +18,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 add_library(recovered_core STATIC
-    lib/recovered_core.c lib/board.c lib/Game.c lib/book.c lib/adjudication.c
+    lib/recovered_core.c lib/board.c lib/Game.c lib/book.c lib/Adjudication.cpp
     lib/time_control.c lib/modem_protocol.c lib/modem_session.c lib/search_moves.c
     lib/evaluation.c lib/search.c lib/save_game.c lib/setup_board.c lib/animation.c
     lib/animation_plan.c)
@@ -55,11 +55,14 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    foreach(check game adjudication save_game setup_board time_control search_moves evaluation search)
+    foreach(check game save_game setup_board time_control search_moves evaluation search)
         add_executable(${check}_check tests/${check}_check.c)
         target_link_libraries(${check}_check PRIVATE recovered_core)
         add_test(NAME ${check}_recovery COMMAND ${check}_check)
     endforeach()
+    add_executable(adjudication_check tests/AdjudicationCheck.cpp)
+    target_link_libraries(adjudication_check PRIVATE recovered_core)
+    add_test(NAME adjudication_recovery COMMAND adjudication_check)
     add_executable(modem_session_test tests/modem_session_test.c)
     target_compile_definitions(modem_session_test PRIVATE _XOPEN_SOURCE=600 _DEFAULT_SOURCE)
     target_link_libraries(modem_session_test PRIVATE recovered_core)

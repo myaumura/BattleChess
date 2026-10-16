@@ -1,6 +1,6 @@
 # Roadmap and feature coverage
 
-Status recorded **2026-10-03**. The project targets the 1991 Macintosh release of Battle Chess for Motorola 68k processors, with a C11 engine and a C++17/SDL3 host for modern systems. It is playable with an external prepared data pack. Native test coverage and equivalence to the original game are separate milestones.
+Status recorded **2026-10-03**. The project targets the 1991 Macintosh release of Battle Chess for Motorola 68k processors, with a C11/C++17 engine and a C++17/SDL3 host for modern systems. It is playable with an external prepared data pack. Native test coverage and equivalence to the original game are separate milestones.
 
 ## Covered features
 

@@ -4,7 +4,7 @@
 
 Unofficial C/C++ recompilation of Battle Chess for Macintosh (1991), originally written for Motorola 68k processors. Runs natively on modern macOS and Linux/Unix using SDL3. Original game data must be supplied separately.
 
-The C11 core translates recovered Macintosh move rules, opening-book traversal, evaluation, search, save format, and animation logic. The C++17 host replaces the Macintosh Toolbox with SDL3 and native file dialogs. This is a reverse-engineering project, not a clean-room implementation or an official release.
+The C11/C++17 core translates recovered Macintosh move rules, opening-book traversal, evaluation, search, save format, and animation logic. The C++17 host replaces the Macintosh Toolbox with SDL3 and native file dialogs. This is a reverse-engineering project, not a clean-room implementation or an official release.
 
 Implemented features include human/computer play, perspective and flat boards, movement and combat animations, promotion, board setup, save/load, move suggestions, and POSIX serial play. Full original-game parity remains incomplete: automatic idle triggers, original save/modem interoperability, and complete animation, audio, and computer-play comparisons still need verification.
 
@@ -77,7 +77,7 @@ Settings → Animation Speed opens a submenu with 1x (original timing), 1.25x, 1
 
 ```text
 config/    Build and formatting configuration
-lib/       C engine and C++ presentation code
+lib/       C/C++ engine and C++ presentation code
 src/       SDL application and native platform adapters
 resources/ App icon and native-game screenshots
 tests/     C/C++ core and integration checks

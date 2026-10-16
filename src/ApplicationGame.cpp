@@ -1,5 +1,5 @@
 #include "ApplicationInternal.h"
-#include "adjudication.h"
+#include "Adjudication.h"
 #include "animation_plan.h"
 #include "MacBitmapFont.h"
 #include <algorithm>
@@ -77,21 +77,23 @@ void Application::finishTurn() {
         if (computerEnding) {
             session.endingAnnounced = true;
             sendEnding();
-            showAlert(bc_ending_message(computerEnding));
+            showAlert(adjudication::endingMessage(computerEnding));
             computerEnding = 0;
             confirmAction = 3;
             return;
         }
-        BCOutcome outcome = bc_adjudicate(&session.game);
+        auto outcome = adjudication::adjudicate(session.game);
         BCMove mate{};
-        if (outcome == BC_CHECKMATE && !session.mateAnimationDone &&
+        if (outcome == adjudication::Outcome::checkmate && !session.mateAnimationDone &&
             bc_animation_checkmate_move(&session.game, &mate)) {
             session.mateAnimationDone = true;
             animation.begin(session.game.position, mate, flat);
-        } else if (outcome == BC_CHECKMATE || outcome == BC_STALEMATE) {
+        } else if (outcome == adjudication::Outcome::checkmate ||
+                   outcome == adjudication::Outcome::stalemate) {
             session.endingAnnounced = true;
             sendEnding();
-            showAlert(bc_ending_message(outcome == BC_CHECKMATE ? 0x458 : 0x468));
+            showAlert(adjudication::endingMessage(
+                outcome == adjudication::Outcome::checkmate ? 0x458 : 0x468));
             confirmAction = 3;
         }
     }
@@ -115,8 +117,8 @@ void Application::updateComputer() {
                 session.computerRequested =
                     playerForSide(settings, session.game.position.side) == 1;
                 if (settings.white_player == settings.black_player)
-                    computerEnding = bc_computer_resignation(
-                        &session.game, int(session.past.size()), result->search.score);
+                    computerEnding = adjudication::computerResignation(
+                        session.game, int(session.past.size()), result->search.score);
                 if (computerEnding) {
                     session.pending.reset();
                     animation.cancel();

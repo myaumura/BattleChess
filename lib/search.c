@@ -1,7 +1,7 @@
 #include "search.h"
 #include "search_moves.h"
 #include "evaluation.h"
-#include "adjudication.h"
+#include "Adjudication.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,7 +48,7 @@ static int fifty_moves(const Search *search) {
     return result;
 }
 /* Original REPETITI, file offset 0xc6bc: the same move-chain traversal as
- * adjudication.c, over original history plus search slots 104..127. */
+ * Adjudication.cpp, over original history plus search slots 104..127. */
 static int repetitions(const Search *search, int search_only) {
     const BCMove *history = search->history;
     int repeats = 1, end = (int)search->root_history_count + (int)search->ply + 1;

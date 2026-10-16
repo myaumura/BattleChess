@@ -1,6 +1,6 @@
 # BattleChess code style
 
-BattleChess combines a C11 engine with a C++17/SDL3 host. Use the conventions of the layer being changed and keep refactors focused on the affected module.
+BattleChess combines a C11/C++17 engine with a C++17/SDL3 host. Use the conventions of the layer being changed and keep refactors focused on the affected module.
 
 ## Code areas
 
@@ -8,7 +8,7 @@ BattleChess combines a C11 engine with a C++17/SDL3 host. Use the conventions of
 |---|---|---|
 | `lib/*.c` and their headers | Recovered engine rules, search, saves, setup and animation | Existing C conventions and recovered names |
 | `src/` | Application, SDL rendering and native platform adapters | C++ conventions below for new and refactored modules |
-| `lib/*.cpp` | C++ presentation and rendering helpers | C++ conventions for native helpers; preserve existing recovery interfaces |
+| `lib/*.cpp` | C++ engine, presentation and rendering helpers | C++ conventions for native helpers; preserve C-facing recovery interfaces |
 | `tests/` | Core checks and native integration checks | Follow the language and module being checked |
 | External `BC_DATA_DIR` pack | Generated resource catalogs, fonts and original data | Generator-owned names and formatting; see [the data contract](DATA.md) |
 

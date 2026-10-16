@@ -1,7 +1,7 @@
 #include "ApplicationInternal.h"
 #include "MacBitmapFont.h"
 #include "presentation.h"
-#include "adjudication.h"
+#include "Adjudication.h"
 #include <cstdlib>
 #include <stdexcept>
 
@@ -471,7 +471,8 @@ void Application::handlePointerPress(int x, int y) {
         (session.computerRequested && playerForSide(settings, session.game.position.side) == 1))
         return;
     hint.reset();
-    if (session.mateAnimationDone || bc_adjudicate(&session.game) == BC_STALEMATE)
+    if (session.mateAnimationDone ||
+        adjudication::adjudicate(session.game) == adjudication::Outcome::stalemate)
         return;
     unsigned previousSide = session.game.position.side;
     session.click(display);
