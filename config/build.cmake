@@ -20,7 +20,7 @@ endif()
 add_library(recovered_core STATIC
     lib/recovered_core.c lib/board.c lib/Game.c lib/Book.cpp lib/Adjudication.cpp
     lib/TimeControl.cpp lib/ModemProtocol.cpp lib/ModemSession.cpp lib/search_moves.c
-    lib/evaluation.c lib/Search.cpp lib/save_game.c lib/setup_board.c lib/Animation.cpp
+    lib/Evaluation.cpp lib/Search.cpp lib/save_game.c lib/setup_board.c lib/Animation.cpp
     lib/AnimationPlan.cpp)
 target_include_directories(recovered_core PUBLIC lib)
 
@@ -34,6 +34,9 @@ if(BC_BUILD_APP)
             message(FATAL_ERROR "BC_DATA_DIR is incomplete: missing ${input}. See docs/DATA.md.")
         endif()
     endforeach()
+    add_executable(evaluation_check tests/EvaluationCheck.cpp)
+    target_link_libraries(evaluation_check PRIVATE recovered_core)
+    add_test(NAME evaluation_recovery COMMAND evaluation_check)
     add_executable(search_check tests/SearchCheck.cpp)
     target_link_libraries(search_check PRIVATE recovered_core)
     add_test(NAME search_recovery COMMAND search_check)
@@ -61,7 +64,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    foreach(check game save_game setup_board search_moves evaluation)
+    foreach(check game save_game setup_board search_moves)
         add_executable(${check}_check tests/${check}_check.c)
         target_link_libraries(${check}_check PRIVATE recovered_core)
         add_test(NAME ${check}_recovery COMMAND ${check}_check)

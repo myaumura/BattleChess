@@ -1,6 +1,6 @@
 #include "Search.h"
 #include "search_moves.h"
-#include "evaluation.h"
+#include "Evaluation.h"
 #include "Adjudication.h"
 #include <stdlib.h>
 #include <string.h>
@@ -20,15 +20,15 @@ namespace search {
         };
         struct Search {
             BCGame game;
-            BCEvaluation evaluation;
-            BCPawnState pawns[25];
+            evaluation::BCEvaluation evaluation;
+            evaluation::BCPawnState pawns[25];
             SearchFrame frames[24];
             BCMove killers[24][2], line[24], variation[24];
             BCMove history[BC_GAME_HISTORY_CAPACITY + 24];
             size_t rootHistoryCount;
             int16_t check[25], advancedPawn[26];
             unsigned ply, depth, rootMoves;
-            int16_t root_score, baseline, lowerBound;
+            int16_t rootScore, baseline, lowerBound;
             int interrupted, cancelled;
             uint32_t randomState;
             uint64_t candidates, started;
@@ -147,7 +147,7 @@ namespace search {
             memcpy(frame->variation, frame->childLine, sizeof(frame->childLine));
             frame->variation[search->ply] = move;
             if (!search->ply) {
-                search->root_score = frame->best;
+                search->rootScore = frame->best;
                 if (search->limits->mateSearch)
                     frame->best = search->lowerBound;
             }
@@ -188,9 +188,9 @@ namespace search {
                     move.piece <= move.captured)
                     return 0;
                 frame->moveScore =
-                    (int16_t)(bc_evaluation_delta(&search->evaluation, &search->pawns[ply + 1],
-                                                  &search->pawns[ply], side, move,
-                                                  search->root_score) -
+                    (int16_t)(evaluation::delta(&search->evaluation, &search->pawns[ply + 1],
+                                                &search->pawns[ply], side, move,
+                                                search->rootScore) -
                               frame->previousStatic);
                 search->check[ply + 1] = (int16_t)bcGamePieceAttacks(
                     position, move.piece, side, move.to, position->pieces[opponent][0].square);
@@ -391,12 +391,12 @@ namespace search {
          * keep a terminal score when the root produced no legal candidates. */
         int16_t callSearch(Search *search, int16_t alpha, int16_t beta) {
             search->rootMoves = 0;
-            int16_t initial = (int16_t)-search->evaluation.root_score;
+            int16_t initial = (int16_t)-search->evaluation.rootScore;
             int16_t score =
                 searchNode(search, alpha, beta, (int16_t)search->depth,
                            search->variation[0].piece != 0, initial, initial, search->variation);
             if (!search->rootMoves)
-                search->root_score = score;
+                search->rootScore = score;
             return score;
         }
     } // namespace
@@ -416,11 +416,11 @@ namespace search {
         search.rootHistoryCount = game->historyCount;
         memcpy(search.history, game->history, game->historyCount * sizeof(BCMove));
         search.started = limits->milliseconds ? limits->milliseconds(limits->context) : 0;
-        bc_evaluation_init(&search.evaluation, game, game->position.side);
+        evaluation::init(&search.evaluation, game, game->position.side);
         if (limits->session)
             memcpy(search.pawns, limits->session->pawns, sizeof(search.pawns));
-        search.pawns[0] = search.evaluation.root_pawns;
-        search.root_score = search.evaluation.root_score;
+        search.pawns[0] = search.evaluation.rootPawns;
+        search.rootScore = search.evaluation.rootScore;
         search.lowerBound = 32767;
         search.advancedPawn[0] = search.advancedPawn[1] = -1;
         for (unsigned side = 0; side < 2; ++side)
@@ -430,8 +430,8 @@ namespace search {
                     search.advancedPawn[side == game->position.side ? 0 : 1] = (int16_t)square;
         do {
             if (search.depth < 2)
-                search.baseline = search.root_score;
-            int16_t nextBound = (int16_t)(search.root_score - 128);
+                search.baseline = search.rootScore;
+            int16_t nextBound = (int16_t)(search.rootScore - 128);
             if (search.lowerBound > nextBound)
                 search.lowerBound = nextBound;
             if (limits->mateSearch) {
@@ -443,19 +443,19 @@ namespace search {
             int16_t score = callSearch(&search, search.lowerBound, 0x7f00);
             if (score <= search.lowerBound && !search.interrupted && !limits->mateSearch &&
                 search.rootMoves) {
-                search.root_score = search.lowerBound;
+                search.rootScore = search.lowerBound;
                 callSearch(&search, (int16_t)0x8100, (int16_t)(search.lowerBound - 8));
                 search.rootMoves = 2;
             }
         } while (!search.interrupted && search.depth < limits->maxDepth && search.rootMoves > 1 &&
-                 abs(search.root_score) < 0x7080 && !budgetExpired(&search));
+                 abs(search.rootScore) < 0x7080 && !budgetExpired(&search));
         if (limits->session)
             memcpy(limits->session->pawns, search.pawns, sizeof(search.pawns));
         *randomState = search.randomState;
         *result = BCSearchResult{};
         result->move = search.variation[0];
         memcpy(result->variation, search.variation, sizeof(result->variation));
-        result->score = search.root_score;
+        result->score = search.rootScore;
         result->depth = search.depth;
         result->candidates = search.candidates;
         result->hasMove = result->move.piece != 0;

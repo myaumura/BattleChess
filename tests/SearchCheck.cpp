@@ -1,5 +1,5 @@
 #include "Search.h"
-#include "evaluation.h"
+#include "Evaluation.h"
 #include "setup_board.h"
 #include <assert.h>
 #include <stdio.h>

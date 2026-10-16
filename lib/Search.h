@@ -1,7 +1,7 @@
 #ifndef BC_SEARCH_H
 #define BC_SEARCH_H
 #include "Game.h"
-#include "evaluation.h"
+#include "Evaluation.h"
 #include <stdint.h>
 
 namespace search {
@@ -9,7 +9,7 @@ namespace search {
     /* Original EDEC scratch slots survive separate FINDMOVE calls. Zero once when
      * creating the native computer-player session, not between moves. */
     struct BCSearchSession {
-        BCPawnState pawns[25];
+        evaluation::BCPawnState pawns[25];
     };
 
     /* Native host boundary: monotonic milliseconds; poll returns 0 to continue,
