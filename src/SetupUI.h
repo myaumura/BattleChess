@@ -1,7 +1,7 @@
 #ifndef BC_SETUP_UI_H
 #define BC_SETUP_UI_H
 
-#include "setup_board.h"
+#include "SetupBoard.h"
 
 struct SetupUI {
     Position originalPosition{};

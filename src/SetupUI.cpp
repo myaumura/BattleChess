@@ -93,9 +93,9 @@ void SetupUI::restore() {
 
 // Validate the edited board and commit only an accepted position.
 const char *SetupUI::done(BCGame &game) {
-    const char *error = bc_setup_validate(&position);
+    const char *error = setupBoard::validate(&position);
     heldPiece = 0;
     if (!error)
-        bc_setup_commit(&game, &position);
+        setupBoard::commit(&game, &position);
     return error;
 }

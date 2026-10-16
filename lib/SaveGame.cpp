@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "SaveGame.h"
-#include "setup_board.h"
+#include "SetupBoard.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -15,7 +15,7 @@ namespace saveGame {
     /* Original: SAVEREQ, file offset 0x8d34.
      * Purpose: Update known board/settings fields while preserving opaque save bytes. */
     int encode(BCSaveFile *file, const Position *position, const BCSaveSettings *s) {
-        if (!file || !s || bc_setup_validate(position) || s->whitePlayer > 3 ||
+        if (!file || !s || setupBoard::validate(position) || s->whitePlayer > 3 ||
             s->blackPlayer > 3 || s->board2d > 1 || s->sound > 1)
             return 0;
         fill_save(position, file->bytes + 40);
@@ -34,7 +34,7 @@ namespace saveGame {
             return 0;
         Position candidate = {};
         expand_save_board(&candidate, bytes + 40);
-        if (bc_setup_validate(&candidate))
+        if (setupBoard::validate(&candidate))
             return 0;
         calculate_piece_lists(&candidate);
         BCSaveSettings settings = {bytes[74],

@@ -1,6 +1,6 @@
 #include "Search.h"
 #include "Evaluation.h"
-#include "setup_board.h"
+#include "SetupBoard.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

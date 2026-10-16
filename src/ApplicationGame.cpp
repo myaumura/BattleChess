@@ -166,7 +166,7 @@ void Application::updateModem() {
             if (bytes[0] == 0xa1 && result->status == 37) {
                 Position position{};
                 expand_save_board(&position, bytes.data() + 2);
-                if (bc_setup_validate(&position)) {
+                if (setupBoard::validate(&position)) {
                     showAlert("Invalid remote board.");
                     return;
                 }
@@ -176,7 +176,7 @@ void Application::updateModem() {
                 hint.reset();
                 session = GameSession();
                 session.bookEligible = false;
-                bc_setup_commit(&session.game, &position);
+                setupBoard::commit(&session.game, &position);
                 remotePromotion.clear();
                 remotePromotionPiece = 0;
                 session.computerRequested = playerForSide(settings, position.side) == 1;

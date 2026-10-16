@@ -129,7 +129,7 @@ void Application::receiveFileResult(const FileResult &result) {
     // LOADREQ expands the board before GETSETTI replaces player controls.
     session.computerRequested = playerForSide(settings, position.side) == 1;
     session.bookEligible = false;
-    bc_setup_commit(&session.game, &position);
+    setupBoard::commit(&session.game, &position);
     saved = candidate;
     sendBoard();
     settings = loaded;
