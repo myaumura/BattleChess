@@ -1,4 +1,4 @@
-#include "../lib/animation_plan.h"
+#include "../lib/AnimationPlan.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,7 +10,7 @@ static unsigned ds(unsigned e) {
 }
 // Native validation (no original entrypoint): Check reachability, bounds and completion of an
 // animation graph.
-static void graph(const BCAnimationPlan *p) {
+static void graph(const animationPlan::BCAnimationPlan *p) {
     assert(p->count && p->count <= 32);
     unsigned seen = 0, stack[64], n = 1;
     stack[0] = p->root;
@@ -19,7 +19,7 @@ static void graph(const BCAnimationPlan *p) {
         assert(i < p->count);
         assert(!(seen & (1u << i)));
         seen |= 1u << i;
-        const BCAnimationNode *a = &p->nodes[i];
+        const animationPlan::BCAnimationNode *a = &p->nodes[i];
         assert(a->source < 64 && a->type >= 1 && a->type <= 8);
         if (a->next != 255)
             stack[n++] = a->next;
@@ -32,8 +32,8 @@ static void graph(const BCAnimationPlan *p) {
 // Native validation (no original entrypoint): Run the animation plan test regression assertions.
 int main(void) {
     static const unsigned display[7] = {0, 2, 5, 6, 1, 3, 4};
-    BCAnimationPlan p;
-    uint8_t board[64] = {0};
+    animationPlan::BCAnimationPlan p;
+    uint8_t board[64] = {};
     unsigned cases = 0;
     for (unsigned piece = 1; piece <= 6; piece++)
         for (unsigned from = 0; from < 128; from++)
@@ -54,15 +54,17 @@ int main(void) {
                     memset(board, 0, 64);
                     board[ds(from)] = (uint8_t)(display[piece] | 64);
                     board[ds(to)] = (uint8_t)display[captured];
-                    assert(
-                        bc_animation_plan_build(&p, board, (BCMove){to, from, 0, piece, captured}));
+                    assert(animationPlan::build(
+                        &p, board,
+                        BCMove{static_cast<uint16_t>(to), static_cast<uint16_t>(from), 0,
+                               static_cast<uint8_t>(piece), static_cast<uint8_t>(captured)}));
                     graph(&p);
                     cases++;
                 }
             }
     memset(board, 0, 64);
     board[ds(0x14)] = 4 | 64;
-    assert(bc_animation_plan_build(&p, board, (BCMove){0x34, 0x14, 0, 6, 0}));
+    assert(animationPlan::build(&p, board, BCMove{0x34, 0x14, 0, 6, 0}));
     assert(p.count == 5);
     const unsigned types[5] = {2, 1, 1, 2, 3},
                    destinations[5] = {0, ds(0x24), ds(0x34), 0, ds(0x34)};
@@ -72,12 +74,12 @@ int main(void) {
         assert(p.nodes[i].next == (i == 4 ? 255 : i + 1));
     }
     BCMove moves[2];
-    assert(bc_animation_split_move((BCMove){6, 4, 1, 1, 0}, moves) == 2);
+    assert(animationPlan::splitMove(BCMove{6, 4, 1, 1, 0}, moves) == 2);
     assert(moves[1].from == 7 && moves[1].to == 5 && moves[1].piece == 3);
-    assert(bc_animation_split_move((BCMove){0x53, 0x44, 1, 6, 0}, moves) == 2);
+    assert(animationPlan::splitMove(BCMove{0x53, 0x44, 1, 6, 0}, moves) == 2);
     assert(moves[0].to == 0x43 && moves[0].from == 0x44 && moves[0].captured == 6);
     assert(moves[1].from == 0x43 && moves[1].to == 0x53);
-    assert(bc_animation_split_move((BCMove){0x70, 0x60, 1, 2, 0}, moves) == 1 &&
+    assert(animationPlan::splitMove(BCMove{0x70, 0x60, 1, 2, 0}, moves) == 1 &&
            moves[0].piece == 6);
     printf("animation plan graph checks: %u cases\n", cases);
 }

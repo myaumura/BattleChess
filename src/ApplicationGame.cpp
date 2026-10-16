@@ -1,6 +1,6 @@
 #include "ApplicationInternal.h"
 #include "Adjudication.h"
-#include "animation_plan.h"
+#include "AnimationPlan.h"
 #include "MacBitmapFont.h"
 #include <algorithm>
 #include <stdexcept>
@@ -85,7 +85,7 @@ void Application::finishTurn() {
         auto outcome = adjudication::adjudicate(session.game);
         BCMove mate{};
         if (outcome == adjudication::Outcome::checkmate && !session.mateAnimationDone &&
-            bc_animation_checkmate_move(&session.game, &mate)) {
+            animationPlan::checkmateMove(&session.game, &mate)) {
             session.mateAnimationDone = true;
             animation.begin(session.game.position, mate, flat);
         } else if (outcome == adjudication::Outcome::checkmate ||

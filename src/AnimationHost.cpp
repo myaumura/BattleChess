@@ -1,6 +1,6 @@
 #include "AnimationHost.h"
 #include "animation_data.hpp"
-#include "animation_plan.h"
+#include "AnimationPlan.h"
 #include "original.hpp"
 #include "Presentation.h"
 #include <algorithm>
@@ -129,7 +129,7 @@ void AnimationHost::begin(const Position &position, BCMove move, bool flat) {
         scene.flat = flat;
         setup_display_board(&position, scene.board);
     }
-    moveCount = bc_animation_split_move(move, subMoves);
+    moveCount = animationPlan::splitMove(move, subMoves);
     if (!moveCount)
         throw std::runtime_error("Invalid animation move");
     moveIndex = 0;
@@ -153,8 +153,8 @@ void AnimationHost::plan(bool preserve) {
     bindRuntimeAssets(flat);
     initializeSprites(previous, board, flat, preserve);
 
-    BCAnimationPlan graph{};
-    if (!bc_animation_plan_build(&graph, board, subMoves[moveIndex]))
+    animationPlan::BCAnimationPlan graph{};
+    if (!animationPlan::build(&graph, board, subMoves[moveIndex]))
         throw std::runtime_error("Original animation graph could not be built");
     static_assert(sizeof(graph.nodes) == sizeof(scene.nodes));
     std::memcpy(scene.nodes, graph.nodes, sizeof(scene.nodes));

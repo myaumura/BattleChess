@@ -21,7 +21,7 @@ add_library(recovered_core STATIC
     lib/recovered_core.c lib/board.c lib/Game.c lib/Book.cpp lib/Adjudication.cpp
     lib/TimeControl.cpp lib/ModemProtocol.cpp lib/ModemSession.cpp lib/search_moves.c
     lib/evaluation.c lib/search.c lib/save_game.c lib/setup_board.c lib/animation.c
-    lib/animation_plan.c)
+    lib/AnimationPlan.cpp)
 target_include_directories(recovered_core PUBLIC lib)
 
 if(BC_BUILD_APP)
@@ -83,10 +83,10 @@ if(BUILD_TESTING)
     add_executable(animation_check tests/animation_check.c)
     target_link_libraries(animation_check PRIVATE recovered_core)
     add_test(NAME animation_runtime COMMAND animation_check)
-    add_executable(animation_mate_test tests/animation_mate_test.c)
+    add_executable(animation_mate_test tests/AnimationMateTest.cpp)
     target_link_libraries(animation_mate_test PRIVATE recovered_core)
     add_test(NAME animation_checkmate COMMAND animation_mate_test)
-    add_executable(animation_plan_test tests/animation_plan_test.c)
+    add_executable(animation_plan_test tests/AnimationPlanTest.cpp)
     target_link_libraries(animation_plan_test PRIVATE recovered_core)
     add_test(NAME animation_graphs COMMAND animation_plan_test)
     add_executable(core_check lib/recovered_core.c)
