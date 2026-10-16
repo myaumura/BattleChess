@@ -13,7 +13,7 @@ namespace {
         return square >= 0 && square < 120 && !(square & 0x88);
     }
 
-    unsigned countBoardPieces(const Position &position) {
+    unsigned countBoardPieces(const recoveredCore::Position &position) {
         unsigned count = 0;
         for (unsigned square = 0; square < 120; ++square)
             if (isBoardSquare(square) && position.board[square].piece)
@@ -31,7 +31,7 @@ namespace {
 } // namespace
 
 // Save the original position for Restore and start an editable copy.
-void SetupUI::begin(const Position &initialPosition) {
+void SetupUI::begin(const recoveredCore::Position &initialPosition) {
     originalPosition = initialPosition;
     position = initialPosition;
     heldPiece = 0;
@@ -47,7 +47,7 @@ const char *SetupUI::click(int x, int y, int engineSquare) {
 }
 
 void SetupUI::clickBoardSquare(int engineSquare) {
-    Square &cell = position.board[engineSquare];
+    recoveredCore::Square &cell = position.board[engineSquare];
     if (heldPiece) {
         cell.piece = heldPiece;
         cell.side = heldSide;

@@ -14,13 +14,13 @@ namespace saveGame {
      * bytes at A5-0x14d8. No signature, history, or endian-sized fields added. */
     /* Original: SAVEREQ, file offset 0x8d34.
      * Purpose: Update known board/settings fields while preserving opaque save bytes. */
-    int encode(BCSaveFile *file, const Position *position, const BCSaveSettings *s) {
+    int encode(BCSaveFile *file, const recoveredCore::Position *position, const BCSaveSettings *s) {
         if (!file || !s || setupBoard::validate(position) || s->whitePlayer > 3 ||
             s->blackPlayer > 3 || s->board2d > 1 || s->sound > 1)
             return 0;
-        fill_save(position, file->bytes + 40);
+        recoveredCore::fillSave(position, file->bytes + 40);
         file->bytes[74] = s->level;
-        /* PUTSETTI explicitly clears flag_20 before storing. */
+        /* PUTSETTI explicitly clears flag20 before storing. */
         file->bytes[75] =
             s->blackPlayer | (s->whitePlayer << 2) | (s->board2d << 4) | (s->sound << 6);
         return 1;
@@ -29,14 +29,15 @@ namespace saveGame {
     /* Native helper (no direct original address).
      * Purpose: Validate and decode the DOLOAD (0x90ca), EXPANDSA (0x6d50), and GETSETTI (0x74b4)
      * fields. */
-    int decode(Position *position, BCSaveSettings *s, const uint8_t *bytes, size_t size) {
-        if (!position || !s || !bytes || size != BC_SAVE_FILE_SIZE)
+    int decode(recoveredCore::Position *position, BCSaveSettings *s, const uint8_t *bytes,
+               size_t size) {
+        if (!position || !s || !bytes || size != kFileSize)
             return 0;
-        Position candidate = {};
-        expand_save_board(&candidate, bytes + 40);
+        recoveredCore::Position candidate = {};
+        recoveredCore::expandSaveBoard(&candidate, bytes + 40);
         if (setupBoard::validate(&candidate))
             return 0;
-        calculate_piece_lists(&candidate);
+        recoveredCore::calculatePieceLists(&candidate);
         BCSaveSettings settings = {bytes[74],
                                    static_cast<uint8_t>((bytes[75] >> 2) & 3),
                                    static_cast<uint8_t>(bytes[75] & 3),
@@ -50,7 +51,8 @@ namespace saveGame {
 
     /* Native helper (no direct original address).
      * Purpose: Read exactly one original 78-byte save and commit only validated output. */
-    int read(const char *path, BCSaveFile *file, Position *position, BCSaveSettings *s) {
+    int read(const char *path, BCSaveFile *file, recoveredCore::Position *position,
+             BCSaveSettings *s) {
         if (!path || !file)
             return 0;
         FILE *input = fopen(path, "rb");

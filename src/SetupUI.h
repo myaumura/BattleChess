@@ -4,12 +4,12 @@
 #include "SetupBoard.h"
 
 struct SetupUI {
-    Position originalPosition{};
-    Position position{};
+    recoveredCore::Position originalPosition{};
+    recoveredCore::Position position{};
     uint8_t heldPiece = 0;
     uint8_t heldSide = 0;
 
-    void begin(const Position &initialPosition);
+    void begin(const recoveredCore::Position &initialPosition);
 
     /* Original content coordinates; engineSquare=-1 for outside the board. */
     const char *click(int x, int y, int engineSquare);

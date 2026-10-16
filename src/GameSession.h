@@ -18,7 +18,7 @@ struct GameSession {
     bool bookEligible = true;
     bool pendingSent = false;
     std::optional<game::BCMove> pending;
-    Position animationBefore{};
+    recoveredCore::Position animationBefore{};
     GameSession();
     bool apply(game::BCMove move, bool animate = true, bool computerMove = false);
     void click(int display);

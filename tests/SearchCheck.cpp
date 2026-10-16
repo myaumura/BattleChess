@@ -25,10 +25,10 @@ static void terminalBoard(game::BCGame *game, unsigned king_square) {
     memset(game, 0, sizeof(*game));
     game->position.side = 1;
     game->position.opponent = 0;
-    insert_piece(&game->position, 1, 1, 0x77);
-    insert_piece(&game->position, 1, 0, 0x55);
-    insert_piece(&game->position, 2, 0, king_square);
-    calculate_piece_lists(&game->position);
+    recoveredCore::insertPiece(&game->position, 1, 1, 0x77);
+    recoveredCore::insertPiece(&game->position, 1, 0, 0x55);
+    recoveredCore::insertPiece(&game->position, 2, 0, king_square);
+    recoveredCore::calculatePieceLists(&game->position);
 }
 /* Native validation (no original entrypoint): exercise original root RNG count,
  * legal output, preserved state, deterministic iterations and terminal scores. */

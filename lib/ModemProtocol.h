@@ -4,9 +4,9 @@
 #include <stdint.h>
 
 namespace modemProtocol {
-    enum { BC_MODEM_FRAME_CAPACITY = 39 };
+    constexpr int kFrameCapacity = 39;
     /* Output is type,length,payload,checksum-even,checksum-odd. Returns 0 on bad input. */
-    size_t encode(uint8_t out[BC_MODEM_FRAME_CAPACITY], uint8_t type, const uint8_t *payload,
+    size_t encode(uint8_t out[kFrameCapacity], uint8_t type, const uint8_t *payload,
                   size_t payloadSize);
     /* Complete binary frame only; text and serial retry policy belong to the host. */
     int frameValid(const uint8_t *frame, size_t size);

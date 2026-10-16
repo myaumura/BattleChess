@@ -19,7 +19,7 @@ namespace evaluation {
 
     /* CALCPVTA 0xe696. Requires a valid board, rebuilt lists and original move history. */
     void init(BCEvaluation *evaluation, const game::BCGame *game, unsigned rootSide);
-    /* PIECEPOS 0xf69e: material plus the root-fixed square value. */
+    /* PIECEPOS 0xf69e: kMaterial plus the root-fixed square value. */
     int16_t piece(const BCEvaluation *evaluation, unsigned piece, unsigned side, unsigned square);
     /* PAWNSTRV 0xf5fe: original doubled/isolated-file penalty, not a modern pawn hash. */
     int16_t pawns(const BCPawnState *pawns, unsigned side);

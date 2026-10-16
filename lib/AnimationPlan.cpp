@@ -1,14 +1,10 @@
 #include "AnimationPlan.h"
 #include <string.h>
-#include <stdbool.h>
 
 namespace animationPlan {
     namespace {
         /* DOWALK 0xd3bc, STARTANI 0x133c4, WAITANIM 0x131f2.
          * Control flow and integer widths retain the recovered C ordering. */
-        typedef uint8_t byte;
-        typedef uint16_t ushort;
-        typedef uint8_t undefined1;
         const uint8_t kDisplayToEngine[8] = {0, 4, 1, 5, 6, 2, 3, 0};
 
         /* Native helper (no direct original address).
@@ -66,26 +62,26 @@ namespace animationPlan {
         unsigned destination = (move.to & 7) | (((move.to >> 1) & 0x38) ^ 0x38);
         if (!board[source] || (move.captured && !board[destination]))
             return 0;
-        ushort destinationWork = move.to, sourceWork = move.from;
+        uint16_t destinationWork = move.to, sourceWork = move.from;
         uint8_t moving = move.piece, captured = move.captured;
         char defenderPiece;
-        byte sourceSquare;
-        ushort sourceDisplay, destinationDisplay;
+        uint8_t sourceSquare;
+        uint16_t sourceDisplay, destinationDisplay;
         bool specialPath, walkReachesDestination = true;
-        byte destinationSquare, movingPieceAtStep, previousSquare;
-        ushort destinationSaved, sourceSaved;
-        undefined1 nodeIndex;
+        uint8_t destinationSquare, movingPieceAtStep, previousSquare;
+        uint16_t destinationSaved, sourceSaved;
+        uint8_t nodeIndex;
         short stepsUntilCombat;
-        byte knightDirection = 0, pathSquare, direction = 0;
-        undefined1 defenderNode, movementNode = 0;
+        uint8_t knightDirection = 0, pathSquare, direction = 0;
+        uint8_t defenderNode, movementNode = 0;
         sourceDisplay = (sourceWork & 7) | ((((short)sourceWork >> 1) & 0x38U) ^ 0x38);
         destinationDisplay =
             (destinationWork & 7) | ((((short)destinationWork >> 1) & 0x38U) ^ 0x38);
         sourceWork = sourceDisplay;
-        sourceSquare = (byte)sourceWork;
+        sourceSquare = (uint8_t)sourceWork;
         destinationWork = destinationDisplay;
-        destinationSquare = (byte)destinationWork;
-        if ((byte)sourceWork == (byte)destinationWork) {
+        destinationSquare = (uint8_t)destinationWork;
+        if ((uint8_t)sourceWork == (uint8_t)destinationWork) {
             return 0;
         } else {
             if (captured == '\0') {
@@ -93,15 +89,15 @@ namespace animationPlan {
             } else {
                 stepsUntilCombat = 0;
                 pathSquare = sourceSquare;
-                while (pathSquare != (byte)destinationWork) {
-                    if ((pathSquare & 0x38) < ((byte)destinationWork & 0x38)) {
+                while (pathSquare != (uint8_t)destinationWork) {
+                    if ((pathSquare & 0x38) < ((uint8_t)destinationWork & 0x38)) {
                         pathSquare = pathSquare + 8;
-                    } else if (((byte)destinationWork & 0x38) < (pathSquare & 0x38)) {
+                    } else if (((uint8_t)destinationWork & 0x38) < (pathSquare & 0x38)) {
                         pathSquare = pathSquare - 8;
                     }
-                    if ((pathSquare & 7) < ((byte)destinationWork & 7)) {
+                    if ((pathSquare & 7) < ((uint8_t)destinationWork & 7)) {
                         pathSquare = pathSquare + 1;
-                    } else if (((byte)destinationWork & 7) < (pathSquare & 7)) {
+                    } else if (((uint8_t)destinationWork & 7) < (pathSquare & 7)) {
                         pathSquare = pathSquare - 1;
                     }
                     stepsUntilCombat = stepsUntilCombat + 1;
@@ -114,12 +110,12 @@ namespace animationPlan {
                 specialPath = true;
                 destinationWork = destinationDisplay;
                 sourceWork = sourceDisplay;
-                if (((byte)sourceWork & 0x38) < ((byte)destinationWork & 0x38)) {
+                if (((uint8_t)sourceWork & 0x38) < ((uint8_t)destinationWork & 0x38)) {
                     movementNode = start(plan, 6, sourceDisplay, 1, 0);
                     destinationSaved = destinationWork;
                     sourceSaved = sourceWork;
-                } else if ((((byte)sourceWork & 0x38) == ((byte)destinationWork & 0x38)) &&
-                           ((board[(byte)sourceWork] & 0x40) == 0)) {
+                } else if ((((uint8_t)sourceWork & 0x38) == ((uint8_t)destinationWork & 0x38)) &&
+                           ((board[(uint8_t)sourceWork] & 0x40) == 0)) {
                     movementNode = start(plan, 6, sourceDisplay, 1, 0);
                     destinationSaved = destinationWork;
                     sourceSaved = sourceWork;
@@ -201,7 +197,7 @@ namespace animationPlan {
                 movementNode = start(plan, 2, sourceDisplay, direction, 0);
             }
             if (stepsUntilCombat < 2) {
-                defenderPiece = kDisplayToEngine[(byte)board[destinationSquare] & 7];
+                defenderPiece = kDisplayToEngine[(uint8_t)board[destinationSquare] & 7];
                 if (direction == 1) {
                     if (defenderPiece == '\x04') {
                         movementNode = after(plan, movementNode, 2, destinationDisplay, 5, 0);
@@ -271,7 +267,7 @@ namespace animationPlan {
                 }
                 stepsUntilCombat = stepsUntilCombat + -1;
                 if (stepsUntilCombat < 2) {
-                    defenderPiece = kDisplayToEngine[(byte)board[destinationSquare] & 7];
+                    defenderPiece = kDisplayToEngine[(uint8_t)board[destinationSquare] & 7];
                     if (direction == 1) {
                         if (defenderPiece == '\x04') {
                             movementNode = after(plan, movementNode, 2, destinationDisplay, 5, 0);
@@ -405,7 +401,7 @@ namespace animationPlan {
         *out = game::BCMove{8, 8, 0, 0, 0};
         if (!game->historyCount || !game::inCheck(game))
             return 0;
-        const Position *position = &game->position;
+        const recoveredCore::Position *position = &game->position;
         unsigned target = position->pieces[position->side][0].square, side = position->opponent;
         game::BCMove last = game->history[game->historyCount - 1];
         if (!last.piece)
@@ -414,8 +410,8 @@ namespace animationPlan {
             *out = game::BCMove{(uint16_t)target, last.to, 0, last.piece, 1};
             return 1;
         }
-        for (int i = 1; i <= position->last_piece[side] && i < 16; i++) {
-            PieceEntry entry = position->pieces[side][i];
+        for (int i = 1; i <= position->lastPiece[side] && i < 16; i++) {
+            recoveredCore::PieceEntry entry = position->pieces[side][i];
             if (entry.piece &&
                 game::pieceAttacks(position, entry.piece, side, entry.square, target)) {
                 *out = game::BCMove{(uint16_t)target, entry.square, 0, entry.piece, 1};

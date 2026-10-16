@@ -5,7 +5,7 @@
 /* Native regression check against literal packets in SENDGOTI 0x113b6 and
  * SENDBLOC 0x10f6a; SENDMOVE 0x11316 and SENDPROM 0x11370 field order. */
 int main(void) {
-    uint8_t frame[modemProtocol::BC_MODEM_FRAME_CAPACITY];
+    uint8_t frame[modemProtocol::kFrameCapacity];
     const uint8_t ack[] = {0xa5, 4, 0xc5, 0x34};
     const uint8_t query[] = {0xa6, 4, 0xc6, 0x34};
     const uint8_t move[] = {0xa2, 6, 0x34, 0x14, 0xf6, 0x4a};

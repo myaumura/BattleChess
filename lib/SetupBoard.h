@@ -4,8 +4,8 @@
 
 namespace setupBoard {
     /* CHECKBOA 0x6eb8: NULL means valid; original error priority/text. */
-    const char *validate(const Position *position);
-    int commit(game::BCGame *game, const Position *position);
+    const char *validate(const recoveredCore::Position *position);
+    int commit(game::BCGame *game, const recoveredCore::Position *position);
 } // namespace setupBoard
 
 #endif

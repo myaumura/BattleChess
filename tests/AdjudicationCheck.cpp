@@ -5,7 +5,7 @@
 // Native validation (no original entrypoint): Apply a selected legal move while checking that it
 // exists.
 static void applyMove(game::BCGame &game, unsigned from, unsigned to) {
-    game::BCMove moves[game::BC_GAME_MOVE_CAPACITY];
+    game::BCMove moves[game::kMoveCapacity];
     size_t n = game::legalMoves(&game, moves);
     for (size_t i = 0; i < n; ++i)
         if (moves[i].from == from && moves[i].to == to) {
@@ -84,10 +84,10 @@ int main() {
     g = {};
     g.position.side = 1;
     g.position.opponent = 0;
-    insert_piece(&g.position, 1, 1, 0x70);
-    insert_piece(&g.position, 1, 0, 0x52);
-    insert_piece(&g.position, 2, 0, 0x51);
-    calculate_piece_lists(&g.position);
+    recoveredCore::insertPiece(&g.position, 1, 1, 0x70);
+    recoveredCore::insertPiece(&g.position, 1, 0, 0x52);
+    recoveredCore::insertPiece(&g.position, 2, 0, 0x51);
+    recoveredCore::calculatePieceLists(&g.position);
     assert(adjudication::adjudicate(g) == adjudication::Outcome::stalemate);
     assert(!std::strcmp(adjudication::endingMessage(0x458), "Check and mate."));
     assert(!std::strcmp(adjudication::endingMessage(0x468), "Stalemate. How boring!"));

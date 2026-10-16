@@ -8,7 +8,7 @@
 namespace search {
     namespace {
         /* Original SEARCH frame, file offset 0x163f2: named fields follow offsets
-         * 00..1e; child_line is the 0xc0-byte array at 20. Native pointers need not
+         * 00..1e; childLine is the 0xc0-byte array at 20. Native pointers need not
          * reproduce the 68k frame's byte layout. */
         struct SearchFrame {
             int16_t alpha, beta, depth, followsPv, previousStatic, previousResult;
@@ -24,7 +24,7 @@ namespace search {
             evaluation::BCPawnState pawns[25];
             SearchFrame frames[24];
             game::BCMove killers[24][2], line[24], variation[24];
-            game::BCMove history[game::BC_GAME_HISTORY_CAPACITY + 24];
+            game::BCMove history[game::kHistoryCapacity + 24];
             size_t rootHistoryCount;
             int16_t check[25], advancedPawn[26];
             unsigned ply, depth, rootMoves;
@@ -180,7 +180,7 @@ namespace search {
          * legality and root-only random perturbation, before recursive SEARCH. */
         int prepareMove(Search *search, SearchFrame *frame, game::BCMove move) {
             unsigned ply = search->ply;
-            Position *position = &search->game.position;
+            recoveredCore::Position *position = &search->game.position;
             unsigned side = position->side, opponent = position->opponent;
             frame->nextDepth = (int16_t)(frame->depth - 1);
             if (!search->limits->mateSearch) {
@@ -308,7 +308,7 @@ namespace search {
         void searchSequence(Search *search) {
             unsigned ply = search->ply;
             SearchFrame *frame = &search->frames[ply];
-            Position *position = &search->game.position;
+            recoveredCore::Position *position = &search->game.position;
             game::BCMove previous =
                 ply ? search->line[ply - 1]
                     : (search->rootHistoryCount ? search->history[search->rootHistoryCount - 1]
@@ -332,8 +332,8 @@ namespace search {
                         return;
                 }
             frame->phase = 3;
-            for (int i = 1; i <= position->last_piece[position->opponent]; ++i) {
-                PieceEntry piece = position->pieces[position->opponent][i];
+            for (int i = 1; i <= position->lastPiece[position->opponent]; ++i) {
+                recoveredCore::PieceEntry piece = position->pieces[position->opponent][i];
                 if (piece.piece && (piece.square != previous.to || !previous.piece) &&
                     searchMoves::capturesTo(&search->game, piece.square, visitMove, search))
                     return;
@@ -346,8 +346,8 @@ namespace search {
             if (!frame->quiescent) {
                 if (searchMoves::castles(&search->game, visitMove, search))
                     return;
-                for (int i = position->last_piece[position->side]; i >= 0; --i) {
-                    PieceEntry piece = position->pieces[position->side][i];
+                for (int i = position->lastPiece[position->side]; i >= 0; --i) {
+                    recoveredCore::PieceEntry piece = position->pieces[position->side][i];
                     if (piece.piece &&
                         searchMoves::quietFrom(&search->game, piece.square, visitMove, search))
                         return;
@@ -408,7 +408,7 @@ namespace search {
     int find(const game::BCGame *game, const BCSearchLimits *limits, uint32_t *randomState,
              BCSearchResult *result) {
         if (!game || !limits || !randomState || !result || !limits->maxDepth ||
-            limits->maxDepth > 23 || game->historyCount > game::BC_GAME_HISTORY_CAPACITY)
+            limits->maxDepth > 23 || game->historyCount > game::kHistoryCapacity)
             return 0;
         Search search = {};
         search.game = *game;

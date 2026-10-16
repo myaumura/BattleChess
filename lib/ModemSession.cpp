@@ -155,7 +155,7 @@ namespace modemSession {
                 if (bytes[0] == 0xaa)
                     session->ended = 1;
                 else if (bytes[0] == 0xa6) {
-                    uint8_t reply[modemProtocol::BC_MODEM_FRAME_CAPACITY];
+                    uint8_t reply[modemProtocol::kFrameCapacity];
                     size_t length =
                         modemProtocol::encode(reply, session->receiveError ? 0xa4 : 0xa5, 0, 0);
                     if ((result = write(session, reply, length)))

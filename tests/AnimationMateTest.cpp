@@ -29,7 +29,7 @@ int main(void) {
     assert(capture.from == 0x37 && capture.to == 4 && capture.piece == 2 && capture.captured == 1 &&
            !capture.special);
     uint8_t display[64];
-    setup_display_board(&g.position, display);
+    recoveredCore::setupDisplayBoard(&g.position, display);
     animationPlan::BCAnimationPlan plan;
     assert(animationPlan::build(&plan, display, capture));
     int attacker = 0, defender = 0;

@@ -2,9 +2,9 @@
 
 # BattleChess
 
-Unofficial C/C++ recompilation of Battle Chess for Macintosh (1991), originally written for Motorola 68k processors. Runs natively on modern macOS and Linux/Unix using SDL3. Original game data must be supplied separately.
+Unofficial C++ recompilation of Battle Chess for Macintosh (1991), originally written for Motorola 68k processors. Runs natively on modern macOS and Linux/Unix using SDL3. Original game data must be supplied separately.
 
-The C11/C++17 core translates recovered Macintosh move rules, opening-book traversal, evaluation, search, save format, and animation logic. The C++17 host replaces the Macintosh Toolbox with SDL3 and native file dialogs. This is a reverse-engineering project, not a clean-room implementation or an official release.
+The C++17 core translates recovered Macintosh move rules, opening-book traversal, evaluation, search, save format, and animation logic. The C++17 host replaces the Macintosh Toolbox with SDL3 and native file dialogs. This is a reverse-engineering project, not a clean-room implementation or an official release.
 
 Implemented features include human/computer play, perspective and flat boards, movement and combat animations, promotion, board setup, save/load, move suggestions, and POSIX serial play. Full original-game parity remains incomplete: automatic idle triggers, original save/modem interoperability, and complete animation, audio, and computer-play comparisons still need verification.
 
@@ -28,7 +28,7 @@ Captured from the native SDL application using an external game-data pack. These
 
 ## Build the core
 
-Requires a C11/C++17 compiler and CMake 3.20+. No original files, SDL, or Python are needed for the default build.
+Requires a C++17 compiler and CMake 3.20+. No original files, SDL, or Python are needed for the default build.
 
 ```sh
 ./tools/build.sh
@@ -52,7 +52,7 @@ export BC_DATA_DIR=/absolute/path/to/prepared-data
 ./tools/run.sh
 ```
 
-Both scripts work from any directory. `run.sh` configures and builds the app before launching it, so changing the data pack also rebuilds its compiled catalogs. All tests in this repository are C/C++; Python is not required.
+Both scripts work from any directory. `run.sh` configures and builds the app before launching it, so changing the data pack also rebuilds its compiled catalogs. All tests in this repository are C++; Python is not required.
 
 Direct CMake use:
 
@@ -77,10 +77,10 @@ Settings → Animation Speed opens a submenu with 1x (original timing), 1.25x, 1
 
 ```text
 config/    Build and formatting configuration
-lib/       C/C++ engine and C++ presentation code
+lib/       C++ engine and presentation code
 src/       SDL application and native platform adapters
 resources/ App icon and native-game screenshots
-tests/     C/C++ core and integration checks
+tests/     C++ core and integration checks
 tools/     Build and run scripts only
 docs/      Build instructions, code style, roadmap and external data requirements
 ```

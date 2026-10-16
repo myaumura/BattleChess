@@ -4,16 +4,14 @@
 
 namespace animation {
     /* Original node numbers, not asset sequence numbers. */
-    enum {
-        BC_WALK = 1,
-        BC_TURN,
-        BC_STAND,
-        BC_HALF_WALK,
-        BC_COMBAT,
-        BC_TRANSFORM,
-        BC_APPROACH,
-        BC_SLIDE
-    };
+    constexpr int kWalk = 1;
+    constexpr int kTurn = 2;
+    constexpr int kStand = 3;
+    constexpr int kHalfWalk = 4;
+    constexpr int kCombat = 5;
+    constexpr int kTransform = 6;
+    constexpr int kApproach = 7;
+    constexpr int kSlide = 8;
     struct BCAnimClip {
         uint32_t first;
         uint16_t count;
@@ -58,7 +56,7 @@ namespace animation {
         uint32_t previousTicks, order;
         uint8_t flat, combatState, error;
     };
-    /* Caller fills assets/nodes/board/sprites/sprite_at/anchors after reset. */
+    /* Caller fills assets/nodes/board/sprites/spriteAt/anchors after reset. */
     void reset(BCAnimation *a);
     int activate(BCAnimation *a, unsigned node);
     /* 1 only on a scheduler pass that begins with no active nodes; -1 invalid data. */

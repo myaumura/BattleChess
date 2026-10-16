@@ -17,10 +17,10 @@ class AnimationHost {
                   const std::filesystem::path &pixelFile, uint32_t &sharedRandomState);
     ~AnimationHost();
 
-    void begin(const Position &position, game::BCMove move, bool flat);
+    void begin(const recoveredCore::Position &position, game::BCMove move, bool flat);
     void tick(uint32_t ticks);
     void draw(bool backdrop = true);
-    bool displays(const Position &position, bool flat) const;
+    bool displays(const recoveredCore::Position &position, bool flat) const;
     void cancel();
     // Native platform adapter (no direct original address): playback still owns the move.
     bool busy() const {

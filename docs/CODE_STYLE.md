@@ -1,20 +1,19 @@
 # BattleChess code style
 
-BattleChess combines a C11/C++17 engine with a C++17/SDL3 host. Use the conventions of the layer being changed and keep refactors focused on the affected module.
+BattleChess combines a C++17 engine with a C++17/SDL3 host. Use the conventions of the layer being changed and keep refactors focused on the affected module.
 
 ## Code areas
 
 | Area | Role | Naming approach |
 |---|---|---|
-| `lib/*.c` and their headers | Recovered engine rules, search, saves, setup and animation | Existing C conventions and recovered names |
 | `src/` | Application, SDL rendering and native platform adapters | C++ conventions below for new and refactored modules |
-| `lib/*.cpp` | C++ engine, presentation and rendering helpers | C++ conventions for native helpers; preserve C-facing recovery interfaces |
+| `lib/*.cpp` | C++ engine, presentation and rendering helpers | C++ conventions; preserve recovered layouts and numeric identifiers |
 | `tests/` | Core checks and native integration checks | Follow the language and module being checked |
 | External `BC_DATA_DIR` pack | Generated resource catalogs, fonts and original data | Generator-owned names and formatting; see [the data contract](DATA.md) |
 
 Preserve original offsets, recovered labels and provenance comments. Keep native adapters identified as such. Style changes must preserve board representation, resource IDs, error messages, rendering/input order, timing and RNG usage.
 
-## C++ host naming
+## C++ naming
 
 | Element | Style | Examples |
 |---|---|---|
@@ -35,32 +34,26 @@ enum class ResourceDialogKind : uint8_t {
 };
 
 struct SetupUI {
-    Position originalPosition{};
-    Position position{};
+    recoveredCore::Position originalPosition{};
+    recoveredCore::Position position{};
     uint8_t heldPiece = 0;
     uint8_t heldSide = 0;
 
-    void begin(const Position &initialPosition);
+    void begin(const recoveredCore::Position &initialPosition);
     void restore();
-    const char *done(BCGame &game);
+    const char *done(game::BCGame &game);
 };
 ```
 
-Calls into the C engine and SDL retain their interface names: `bc_setup_validate`, `reset_board` and `SDL_RenderRect`. C-owned fields such as `BCGame::historyCount` and generated fields such as `OriginalDialogItem::resource_id` retain their spelling when used from C++.
+Calls into SDL and platform C APIs retain their interface names, such as `SDL_RenderRect` and `fsetxattr`. Generated fields such as `OriginalDialogItem::resource_id` retain their spelling. Engine interfaces use module namespaces, for example `game::apply` and `setupBoard::validate`.
 
-## C engine naming
-
-Follow the existing C module: native public functions use the `bc_` prefix and snake_case (`bc_search_find`, `bc_setup_commit`); fields, parameters and local variables use snake_case (`root_side`, `search_only`). Existing types include `BCGame`, `BCMove` and `Position`. Recovered routine names such as `calculate_piece_lists` remain intact.
-
-The game module (`Game.c` and `Game.h`) uses lowerCamelCase for its public functions (`bcGameApply`), private helpers, fields (`historyCount`), parameters and local variables (`undoSnapshot`). Names owned by other C modules retain their spelling.
-
-C macros and enum constants use SCREAMING_SNAKE_CASE, including module prefixes where established (`BC_GAME_MOVE_CAPACITY`, `BC_GAME_HISTORY_CAPACITY`). The C++ `kCamelCase` and `enum class` rules apply to C++ declarations.
+Preserve recovered record layouts, integer widths, numeric IDs and original labels/file offsets in provenance comments. C++ constants use `kCamelCase`; header guards and macros use `SCREAMING_SNAKE_CASE`.
 
 ## Filenames
 
 New C++ headers, implementations and checks use PascalCase: `ResourceDialog.h`, `ResourceDialog.cpp` and `SetupUICheck.cpp`. Keep initialisms uppercase, as in `SDLHelpers.cpp` and `SetupUI.h`. The conventional entry point remains `main.cpp`.
 
-C modules and checks follow their existing snake_case pairs: `setup_board.h`, `setup_board.c` and `setup_board_check.c`. The game module uses `Game.h` and `Game.c`. Existing C++ filenames retain their names until that module is refactored. Generated headers such as `original.hpp` retain the filenames required by the external data contract.
+Library modules and their checks follow the same PascalCase convention: `SetupBoard.h`, `SetupBoard.cpp` and `SetupBoardCheck.cpp`. Generated headers such as `original.hpp` retain the filenames required by the external data contract.
 
 When renaming a file, update every include and CMake source path. Their case must match the filename on disk, including on case-sensitive systems.
 

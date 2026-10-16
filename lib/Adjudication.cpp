@@ -105,7 +105,7 @@ namespace adjudication {
      * Purpose: Classify legal-move availability and check; combines FUN_00007128 (file offset
      * 0x7128) and DOCHECKM (0x716a). */
     Outcome adjudicate(const game::BCGame &game) {
-        std::array<game::BCMove, game::BC_GAME_MOVE_CAPACITY> moves;
+        std::array<game::BCMove, game::kMoveCapacity> moves;
         bool inCheck = game::inCheck(&game);
         if (!game::legalMoves(&game, moves.data())) {
             return inCheck ? Outcome::checkmate : Outcome::stalemate;

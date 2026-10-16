@@ -35,8 +35,8 @@ static game::BCMove play(game::BCGame *g, int from, int to, int piece) {
 static void empty(game::BCGame *g) {
     memset(g, 0, sizeof *g);
     g->position.opponent = 1;
-    insert_piece(&g->position, 1, 0, 4);
-    insert_piece(&g->position, 1, 1, 0x74);
+    recoveredCore::insertPiece(&g->position, 1, 0, 4);
+    recoveredCore::insertPiece(&g->position, 1, 1, 0x74);
 }
 // Native validation (no original entrypoint): Run the game check regression assertions.
 int main(void) {
@@ -63,14 +63,14 @@ int main(void) {
     assert(ep.special == 1);
     assert(!g.position.board[0x43].piece && g.position.board[0x53].piece == 6);
     empty(&g);
-    insert_piece(&g.position, 3, 0, 7);
-    calculate_piece_lists(&g.position);
+    recoveredCore::insertPiece(&g.position, 3, 0, 7);
+    recoveredCore::calculatePieceLists(&g.position);
     game::BCMove castle = play(&g, 4, 6, 1);
     assert(castle.special == 1);
     assert(g.position.board[5].piece == 3 && !g.position.board[7].piece);
     empty(&g);
-    insert_piece(&g.position, 6, 0, 0x60);
-    calculate_piece_lists(&g.position);
+    recoveredCore::insertPiece(&g.position, 6, 0, 0x60);
+    recoveredCore::calculatePieceLists(&g.position);
     n = game::legalMoves(&g, moves);
     int promotions = 0;
     for (size_t i = 0; i < n; ++i)
@@ -80,8 +80,8 @@ int main(void) {
     play(&g, 0x60, 0x70, 5);
     assert(g.position.board[0x70].piece == 5);
     empty(&g);
-    insert_piece(&g.position, 3, 1, 0x64);
-    calculate_piece_lists(&g.position);
+    recoveredCore::insertPiece(&g.position, 3, 1, 0x64);
+    recoveredCore::calculatePieceLists(&g.position);
     assert(game::inCheck(&g));
     puts("game checks passed: perft 20/400/8902, snapshots, validation, en passant, castling, "
          "promotions, check");

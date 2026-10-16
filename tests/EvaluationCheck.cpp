@@ -7,11 +7,11 @@
  * Purpose: Build a sparse, valid root for arithmetic checks independent of move generation. */
 static game::BCGame kings(void) {
     game::BCGame game = {};
-    insert_piece(&game.position, 1, 0, 0x04);
-    insert_piece(&game.position, 1, 1, 0x74);
+    recoveredCore::insertPiece(&game.position, 1, 0, 0x04);
+    recoveredCore::insertPiece(&game.position, 1, 1, 0x74);
     game.position.side = 0;
     game.position.opponent = 1;
-    calculate_piece_lists(&game.position);
+    recoveredCore::calculatePieceLists(&game.position);
     return game;
 }
 
@@ -48,8 +48,8 @@ int main(void) {
     assert(!evaluation.specialEndgame && !evaluation.phase && !evaluation.rootScore);
     assert(evaluation.pieceSquare[0][0][0x04] == -6);
     assert(evaluation.pieceSquare[0][0][0x33] == 0);
-    insert_piece(&game.position, 2, 0, 0x33);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 2, 0, 0x33);
+    recoveredCore::calculatePieceLists(&game.position);
     evaluation::init(&evaluation, &game, 0);
     /* E7B2 identifies the weaker side; EC1E uses the masked distance, not Manhattan. */
     assert(evaluation.specialEndgame && evaluation.materialBalance == 2304);
@@ -66,10 +66,10 @@ int main(void) {
         unsigned side = placed[0] < 15 ? 0 : 1;
         if (placed[side] == 15)
             break;
-        insert_piece(&game.position, 2, side, square);
+        recoveredCore::insertPiece(&game.position, 2, side, square);
         ++placed[side];
     }
-    calculate_piece_lists(&game.position);
+    recoveredCore::calculatePieceLists(&game.position);
     evaluation::init(&evaluation, &game, 0);
     assert(evaluation.materialTotal == 3584 && evaluation.phase == 0);
 

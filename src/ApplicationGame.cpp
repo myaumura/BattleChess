@@ -15,7 +15,7 @@ uint8_t playerForSide(const saveGame::BCSaveSettings &settings, unsigned side) {
 void Application::sendBoard() {
     if (modem.connected() && (settings.whitePlayer == 2 || settings.blackPlayer == 2)) {
         uint8_t board[33];
-        fill_save(&session.game.position, board);
+        recoveredCore::fillSave(&session.game.position, board);
         modem.packet(0xa1, board, sizeof board);
     }
 }
@@ -164,13 +164,13 @@ void Application::updateModem() {
         if (result->received && result->status > 0) {
             auto &bytes = result->bytes;
             if (bytes[0] == 0xa1 && result->status == 37) {
-                Position position{};
-                expand_save_board(&position, bytes.data() + 2);
+                recoveredCore::Position position{};
+                recoveredCore::expandSaveBoard(&position, bytes.data() + 2);
                 if (setupBoard::validate(&position)) {
                     showAlert("Invalid remote board.");
                     return;
                 }
-                calculate_piece_lists(&position);
+                recoveredCore::calculatePieceLists(&position);
                 computer.cancel();
                 animation.cancel();
                 hint.reset();

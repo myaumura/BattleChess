@@ -31,7 +31,7 @@ namespace searchMoves {
     int capturesTo(const game::BCGame *game, unsigned target, BCSearchVisit visit, void *context) {
         if (!game || !visit || !validSquare((int)target))
             return 0;
-        const Position *position = &game->position;
+        const recoveredCore::Position *position = &game->position;
         if (position->side > 1)
             return 0;
         game::BCMove move = {(uint16_t)target, 0, 0, 6, position->board[target].piece};
@@ -47,8 +47,8 @@ namespace searchMoves {
             } else if (visit(context, move))
                 return 1;
         }
-        for (int i = position->last_nonpawn[position->side]; i >= 0; --i) {
-            PieceEntry entry = position->pieces[position->side][i];
+        for (int i = position->lastNonpawn[position->side]; i >= 0; --i) {
+            recoveredCore::PieceEntry entry = position->pieces[position->side][i];
             if (!entry.piece || entry.piece == 6 ||
                 !game::pieceAttacks(position, entry.piece, position->side, entry.square, target))
                 continue;
@@ -62,11 +62,11 @@ namespace searchMoves {
 
     /* Original SEARCHSM, file offset 0x17832.
      * Purpose: Visit only empty destinations for one piece, descending direction
-     * index and near-to-far rays; pawns visit one step then their initial two-step. */
+     * index and near-to-far kRays; pawns visit one step then their initial two-step. */
     int quietFrom(const game::BCGame *game, unsigned from, BCSearchVisit visit, void *context) {
         if (!game || !visit || !validSquare((int)from))
             return 0;
-        const Position *position = &game->position;
+        const recoveredCore::Position *position = &game->position;
         if (position->side > 1)
             return 0;
         game::BCMove move = {0, (uint16_t)from, 0, position->board[from].piece, 0};

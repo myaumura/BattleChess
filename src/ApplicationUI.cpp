@@ -105,7 +105,7 @@ void Application::receiveFileResult(const FileResult &result) {
         return;
     }
     saveGame::BCSaveFile candidate{};
-    Position position{};
+    recoveredCore::Position position{};
     saveGame::BCSaveSettings loaded{};
     if (!saveGame::read(result.path.c_str(), &candidate, &position, &loaded)) {
         showAlert("Unable to open game.");

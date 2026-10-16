@@ -5,7 +5,7 @@
 namespace evaluation {
     namespace {
         /* Original initialized A5 data, big-endian words in recovery_model.json.
-         * Material: 0xfed70; centrality: 0xfed7e; pawn rank: 0xfed8e;
+         * Material: 0xfed70; kCentrality: 0xfed7e; pawn rank: 0xfed8e;
          * passed ranks: 0xfed9e; pawn files: 0xfedae; castling: 0xfedbe;
          * attack ranks: 0xfedc2; file masks: 0xfedd2. These are not fitted weights. */
         const int16_t kMaterial[7] = {0, 4096, 2304, 1216, 768, 768, 256};
@@ -63,7 +63,7 @@ namespace evaluation {
     }
 
     /* Original: PIECEPOS, file offset 0xf69e.
-     * Purpose: Add the original material value to the root-fixed positional entry. */
+     * Purpose: Add the original kMaterial value to the root-fixed positional entry. */
     int16_t piece(const BCEvaluation *evaluation, unsigned piece, unsigned side, unsigned square) {
         assert(piece >= 1 && piece <= 6 && side < 2 && square < 120 && !(square & 0x88));
         return word(evaluation->pieceSquare[side][piece - 1][square] + kMaterial[piece]);
@@ -72,14 +72,14 @@ namespace evaluation {
     /* Original: CALCPVTA, file offset 0xe696.
      * Purpose: Build the root-fixed piece-square tables, pawn masks, and static root score. */
     void init(BCEvaluation *evaluation, const game::BCGame *game, unsigned rootSide) {
-        const Position *position = &game->position;
+        const recoveredCore::Position *position = &game->position;
         assert(rootSide < 2 && position->side < 2 && position->opponent < 2);
         memset(evaluation, 0, sizeof *evaluation);
         evaluation->rootSide = (uint8_t)rootSide;
         for (int square = 0; square < 120; ++square) {
             if (square & 0x88)
                 continue;
-            Square cell = position->board[square];
+            recoveredCore::Square cell = position->board[square];
             if (!cell.piece || cell.piece == 1)
                 continue;
             int16_t value = kMaterial[cell.piece];
@@ -265,7 +265,7 @@ namespace evaluation {
         for (int square = 119; square >= 0; --square) {
             if ((square & 0x88) || !position->board[square].piece)
                 continue;
-            Square cell = position->board[square];
+            recoveredCore::Square cell = position->board[square];
             int16_t value = piece(evaluation, cell.piece, cell.side, square);
             evaluation->rootScore =
                 word(evaluation->rootScore + (cell.side == position->side ? value : -value));

@@ -31,7 +31,8 @@ namespace game {
          */
         /* Original: PIECEATT, file offset 0xc23e.
          * Purpose: Test displacement and blockers using CALCATTA (0xc11a) masks. */
-        int pieceAttacksGeometry(const Position *position, int piece, int side, int from, int to) {
+        int pieceAttacksGeometry(const recoveredCore::Position *position, int piece, int side,
+                                 int from, int to) {
             int displacement = to - from;
             int attackMask = 0;
             int step = 0;
@@ -65,8 +66,8 @@ namespace game {
 
     /* Native helper (no direct original address).
      * Purpose: Validate arguments before the PIECEATT translation (file offset 0xc23e). */
-    int pieceAttacks(const Position *position, unsigned piece, unsigned side, unsigned from,
-                     unsigned to) {
+    int pieceAttacks(const recoveredCore::Position *position, unsigned piece, unsigned side,
+                     unsigned from, unsigned to) {
         if (!position || side > 1 || piece < 1 || piece > 6 || !squareValid((int)from) ||
             !squareValid((int)to))
             return 0;
@@ -78,7 +79,7 @@ namespace game {
      */
     /* Original: ATTACKSP, file offset 0xc348.
      * Purpose: Probe pawns then the ATTACKS (0xc410) descending piece list. */
-    int attacks(const Position *position, unsigned side, unsigned square) {
+    int attacks(const recoveredCore::Position *position, unsigned side, unsigned square) {
         if (!position || side > 1 || !squareValid((int)square))
             return 0;
         for (int fileOffset = -1; fileOffset <= 1; fileOffset += 2) {
@@ -87,8 +88,8 @@ namespace game {
                 position->board[sourceSquare].side == side)
                 return 1;
         }
-        for (int pieceIndex = position->last_nonpawn[side]; pieceIndex >= 0; --pieceIndex) {
-            PieceEntry entry = position->pieces[side][pieceIndex];
+        for (int pieceIndex = position->lastNonpawn[side]; pieceIndex >= 0; --pieceIndex) {
+            recoveredCore::PieceEntry entry = position->pieces[side][pieceIndex];
             if (entry.piece &&
                 pieceAttacksGeometry(position, entry.piece, (int)side, entry.square, (int)square))
                 return 1;
@@ -102,24 +103,24 @@ namespace game {
          */
         /* Original: PERFORMM, file offset 0x4f00.
          * Purpose: Swap complete squares and update the moved piece-list entry. */
-        void performMove(Position *position, int to, int from) {
-            Square destination = position->board[to];
+        void performMove(recoveredCore::Position *position, int to, int from) {
+            recoveredCore::Square destination = position->board[to];
             position->board[to] = position->board[from];
             position->board[from] = destination;
-            Square moved = position->board[to];
-            position->pieces[moved.side][moved.list_index].square = (uint8_t)to;
+            recoveredCore::Square moved = position->board[to];
+            position->pieces[moved.side][moved.listIndex].square = (uint8_t)to;
         }
         /* Original: PERFORMD, file offset 0x4f90.
          * Purpose: Clear a captured piece while retaining side and list index. */
-        void performDelete(Position *position, int square) {
-            Square *captured = &position->board[square];
+        void performDelete(recoveredCore::Position *position, int square) {
+            recoveredCore::Square *captured = &position->board[square];
             captured->piece = 0;
-            position->pieces[captured->side][captured->list_index].piece = 0;
+            position->pieces[captured->side][captured->listIndex].piece = 0;
         }
 
         /* Native helper extracted from PERFORM (file offset 0x5130).
          * Purpose: Move the rook after PERFORM has moved the castling king. */
-        void performCastle(Position *position, BCMove move) {
+        void performCastle(recoveredCore::Position *position, BCMove move) {
             int rookTo = (move.to & 7) < 4 ? move.to + 1 : move.to - 1;
             int rookFrom = (move.to & 7) < 4 ? move.to - 2 : move.to + 1;
             performMove(position, rookTo, rookFrom);
@@ -127,12 +128,12 @@ namespace game {
 
         /* Native helper extracted from PERFORM (file offset 0x5130).
          * Purpose: Replace the pawn in its existing piece-list slot, without rebuilding lists. */
-        void performPromotion(Position *position, BCMove move) {
-            Square *promoted = &position->board[move.to];
+        void performPromotion(recoveredCore::Position *position, BCMove move) {
+            recoveredCore::Square *promoted = &position->board[move.to];
             promoted->piece = move.piece;
-            position->pieces[promoted->side][promoted->list_index].piece = move.piece;
-            if (position->last_nonpawn[promoted->side] < promoted->list_index)
-                position->last_nonpawn[promoted->side] = promoted->list_index;
+            position->pieces[promoted->side][promoted->listIndex].piece = move.piece;
+            if (position->lastNonpawn[promoted->side] < promoted->listIndex)
+                position->lastNonpawn[promoted->side] = promoted->listIndex;
         }
 
         /* Forward PERFORM 0x5130, GENCASTS 0x4eb2, PERFORMC 0x5062.
@@ -140,7 +141,7 @@ namespace game {
          */
         /* Original: PERFORM, file offset 0x5130.
          * Purpose: Apply captures, movement, castling, en passant, and promotion. */
-        void perform(Position *position, BCMove move) {
+        void perform(recoveredCore::Position *position, BCMove move) {
             if (move.captured)
                 performDelete(position, move.to);
             performMove(position, move.to, move.from);
@@ -162,7 +163,7 @@ namespace game {
         /* Original: CHECK, file offset 0xc558.
          * Purpose: Check castling piece identity and prior move destinations. */
         int castlePieceUnmoved(const BCGame *game, unsigned side, int square, int piece) {
-            const Square occupant = game->position.board[square];
+            const recoveredCore::Square occupant = game->position.board[square];
             if (occupant.piece != piece || occupant.side != side)
                 return 0;
             for (size_t historyIndex = game->historyCount; historyIndex > 0; --historyIndex)
@@ -192,7 +193,7 @@ namespace game {
         /* Original: CALCCAST, file offset 0xc4dc.
          * Purpose: Combine castling history with KILLMOVG (0xc8f4) square safety. */
         int castleAllowed(const BCGame *game, int to, int from) {
-            const Position *position = &game->position;
+            const recoveredCore::Position *position = &game->position;
             int middle = (to + from) / 2;
             return (castlingRights(game, position->side) & (1u << (to > from))) &&
                    !position->board[to].piece && !position->board[middle].piece &&
@@ -210,7 +211,7 @@ namespace game {
     int killerMoveValid(const BCGame *game, BCMove move) {
         if (!moveRecordValid(game, move))
             return 0;
-        const Position *position = &game->position;
+        const recoveredCore::Position *position = &game->position;
         if ((move.special & 1) && move.piece == 1) {
             if (!squareValid((move.to + move.from) / 2) ||
                 (move.to <= move.from && !squareValid((int)move.to - 1)))
@@ -244,13 +245,13 @@ namespace game {
         /* FUN 0xcc42: cap applies to pseudo moves BEFORE king-safety filtering. */
         /* Original: FUN_0000cc42, file offset 0xcc42.
          * Purpose: Append a pseudo move without exceeding the original 80-move cap. */
-        void appendMove(BCMove moves[BC_GAME_MOVE_CAPACITY], size_t *count, BCMove move) {
-            if (*count < BC_GAME_MOVE_CAPACITY)
+        void appendMove(BCMove moves[kMoveCapacity], size_t *count, BCMove move) {
+            if (*count < kMoveCapacity)
                 moves[(*count)++] = move;
         }
         /* Original: INITMOVG, file offset 0xcc66.
          * Purpose: Expand final-rank pawn moves into four promotion records. */
-        void appendPawnMove(BCMove moves[BC_GAME_MOVE_CAPACITY], size_t *count, BCMove move) {
+        void appendPawnMove(BCMove moves[kMoveCapacity], size_t *count, BCMove move) {
             if (move.to > 7 && move.to < 0x70)
                 appendMove(moves, count, move);
             else { /* INITMOVG 0xcc66 / SEARCHSM 0x174ea */
@@ -262,11 +263,12 @@ namespace game {
 
         /* Native INITMOVG extraction: visit targets in ascending list order, with pawn captures
          * first. */
-        void generateCaptures(const Position *position, BCMove moves[BC_GAME_MOVE_CAPACITY],
+        void generateCaptures(const recoveredCore::Position *position, BCMove moves[kMoveCapacity],
                               size_t *count) {
-            for (int targetIndex = 1; targetIndex <= position->last_piece[position->opponent];
+            for (int targetIndex = 1; targetIndex <= position->lastPiece[position->opponent];
                  ++targetIndex) {
-                PieceEntry target = position->pieces[position->opponent][targetIndex];
+                recoveredCore::PieceEntry target =
+                    position->pieces[position->opponent][targetIndex];
                 if (!target.piece)
                     continue;
                 int pawnOrigin = target.square - kPawnSteps[position->side];
@@ -276,9 +278,9 @@ namespace game {
                         appendPawnMove(moves, count,
                                        BCMove{target.square, (uint16_t)from, 0, 6, target.piece});
                 }
-                for (int pieceIndex = position->last_nonpawn[position->side]; pieceIndex >= 0;
+                for (int pieceIndex = position->lastNonpawn[position->side]; pieceIndex >= 0;
                      --pieceIndex) {
-                    PieceEntry entry = position->pieces[position->side][pieceIndex];
+                    recoveredCore::PieceEntry entry = position->pieces[position->side][pieceIndex];
                     if (entry.piece && entry.piece != 6 &&
                         pieceAttacksGeometry(position, entry.piece, position->side, entry.square,
                                              target.square))
@@ -290,8 +292,7 @@ namespace game {
         }
 
         /* Native INITMOVG extraction: kingside precedes queenside. */
-        void generateCastles(const BCGame *game, BCMove moves[BC_GAME_MOVE_CAPACITY],
-                             size_t *count) {
+        void generateCastles(const BCGame *game, BCMove moves[kMoveCapacity], size_t *count) {
             int homeRank = game->position.side ? 0x70 : 0;
             for (int wing = 1; wing >= 0; --wing) {
                 int to = homeRank + (wing ? 6 : 2);
@@ -302,8 +303,9 @@ namespace game {
         }
 
         /* Native INITMOVG extraction: emit a single step (or promotions) before a double step. */
-        void generateQuietPawnMoves(const Position *position, PieceEntry pawn,
-                                    BCMove moves[BC_GAME_MOVE_CAPACITY], size_t *count) {
+        void generateQuietPawnMoves(const recoveredCore::Position *position,
+                                    recoveredCore::PieceEntry pawn, BCMove moves[kMoveCapacity],
+                                    size_t *count) {
             int to = pawn.square + kPawnSteps[position->side];
             /* Native bounds guard: original assumes no pawns on final rank. */
             if (!squareValid(to) || position->board[to].piece)
@@ -318,8 +320,9 @@ namespace game {
 
         /* Native INITMOVG extraction: retain descending direction order and stop at occupied
          * squares. */
-        void generateQuietPieceMoves(const Position *position, PieceEntry entry,
-                                     BCMove moves[BC_GAME_MOVE_CAPACITY], size_t *count) {
+        void generateQuietPieceMoves(const recoveredCore::Position *position,
+                                     recoveredCore::PieceEntry entry, BCMove moves[kMoveCapacity],
+                                     size_t *count) {
             int firstDirection = entry.piece == 4 ? 4 : 0;
             int lastDirection = entry.piece == 3 ? 3 : 7;
             for (int direction = lastDirection; direction >= firstDirection; --direction) {
@@ -334,11 +337,11 @@ namespace game {
         }
 
         /* Native INITMOVG extraction: pawns and other pieces share descending piece-list order. */
-        void generateQuietMoves(const Position *position, BCMove moves[BC_GAME_MOVE_CAPACITY],
-                                size_t *count) {
-            for (int pieceIndex = position->last_piece[position->side]; pieceIndex >= 0;
+        void generateQuietMoves(const recoveredCore::Position *position,
+                                BCMove moves[kMoveCapacity], size_t *count) {
+            for (int pieceIndex = position->lastPiece[position->side]; pieceIndex >= 0;
                  --pieceIndex) {
-                PieceEntry entry = position->pieces[position->side][pieceIndex];
+                recoveredCore::PieceEntry entry = position->pieces[position->side][pieceIndex];
                 if (!entry.piece)
                     continue;
                 if (entry.piece == 6) {
@@ -350,14 +353,13 @@ namespace game {
         }
 
         /* Native INITMOVG extraction: probe the adjacent files after a double pawn move. */
-        void generateEnPassant(const BCGame *game, BCMove moves[BC_GAME_MOVE_CAPACITY],
-                               size_t *count) {
+        void generateEnPassant(const BCGame *game, BCMove moves[kMoveCapacity], size_t *count) {
             if (!game->historyCount)
                 return;
             BCMove last = game->history[game->historyCount - 1];
             if (last.piece != 6 || abs((int)last.to - last.from) < 32)
                 return;
-            const Position *position = &game->position;
+            const recoveredCore::Position *position = &game->position;
             for (int from = last.to - 1; from <= last.to + 1; from += 2) {
                 if (squareValid(from) && position->board[from].piece == 6 &&
                     position->board[from].side == position->side)
@@ -372,7 +374,7 @@ namespace game {
     /* Original: INITMOVG, file offset 0xcc9e.
      * Purpose: Generate captures, quiet moves, and special moves in original order; also 0xceac and
      * 0xd0ea. */
-    size_t pseudoMoves(const BCGame *game, BCMove moves[BC_GAME_MOVE_CAPACITY]) {
+    size_t pseudoMoves(const BCGame *game, BCMove moves[kMoveCapacity]) {
         size_t count = 0;
         generateCaptures(&game->position, moves, &count);
         generateCastles(game, moves, &count);
@@ -385,7 +387,7 @@ namespace game {
      * Purpose: Clear native history and invoke RESETGAM (file offset 0x5724). */
     void init(BCGame *game) {
         memset(game, 0, sizeof *game);
-        reset_board(&game->position);
+        recoveredCore::resetBoard(&game->position);
     }
 
     /* Native helper (no direct original address).
@@ -397,12 +399,12 @@ namespace game {
 
     /* Original: ILLEGALM, file offset 0x6312.
      * Purpose: Filter candidates by applying each move and checking its own king. */
-    size_t legalMoves(const BCGame *game, BCMove out[BC_GAME_MOVE_CAPACITY]) {
-        BCMove candidates[BC_GAME_MOVE_CAPACITY];
+    size_t legalMoves(const BCGame *game, BCMove out[kMoveCapacity]) {
+        BCMove candidates[kMoveCapacity];
         size_t candidateCount = pseudoMoves(game, candidates);
         size_t count = 0;
         for (size_t candidateIndex = 0; candidateIndex < candidateCount; ++candidateIndex) {
-            Position trial = game->position;
+            recoveredCore::Position trial = game->position;
             perform(&trial, candidates[candidateIndex]);
             /* ILLEGALM 0x6312: PERFORM followed by ATTACKS on own king. */
             if (!attacks(&trial, trial.opponent, trial.pieces[trial.side][0].square))
@@ -418,9 +420,8 @@ namespace game {
             uint8_t movingSide = game->position.side;
             game->position.side = game->position.opponent;
             game->position.opponent = movingSide;
-            if (committed && game->historyCount == BC_GAME_HISTORY_CAPACITY) {
-                memmove(game->history, game->history + 1,
-                        (BC_GAME_HISTORY_CAPACITY - 1) * sizeof move);
+            if (committed && game->historyCount == kHistoryCapacity) {
+                memmove(game->history, game->history + 1, (kHistoryCapacity - 1) * sizeof move);
                 --game->historyCount;
             }
             game->history[game->historyCount++] = move;
@@ -432,10 +433,9 @@ namespace game {
         int applySearchMove(BCGame *game, BCMove move, int committed) {
             if (!moveRecordValid(game, move))
                 return 0;
-            if (game->historyCount >
-                (committed ? BC_GAME_HISTORY_CAPACITY : BC_GAME_SEARCH_HISTORY_CAPACITY - 1))
+            if (game->historyCount > (committed ? kHistoryCapacity : kSearchHistoryCapacity - 1))
                 return 0;
-            Position previousPosition = game->position;
+            recoveredCore::Position previousPosition = game->position;
             perform(&game->position, move);
             if (inCheck(game)) {
                 game->position = previousPosition;
@@ -462,9 +462,9 @@ namespace game {
      * Purpose: Validate a move, save native undo state, and apply MAKEMOVE (0x6290) side switching.
      */
     int apply(BCGame *game, BCMove move, BCGame *undoSnapshot) {
-        if (!game || game->historyCount > BC_GAME_HISTORY_CAPACITY)
+        if (!game || game->historyCount > kHistoryCapacity)
             return 0;
-        BCMove legalCandidates[BC_GAME_MOVE_CAPACITY];
+        BCMove legalCandidates[kMoveCapacity];
         size_t candidateCount = legalMoves(game, legalCandidates);
         for (size_t candidateIndex = 0; candidateIndex < candidateCount; ++candidateIndex) {
             BCMove candidate = legalCandidates[candidateIndex];

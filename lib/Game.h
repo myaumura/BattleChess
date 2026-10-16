@@ -1,7 +1,7 @@
 #ifndef BC_GAME_H
 #define BC_GAME_H
 
-#include "recovered_core.h"
+#include "RecoveredCore.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,17 +16,15 @@ namespace game {
         uint8_t captured; /* Captured destination piece; zero when no piece is there. */
     };
 
-    enum {
-        BC_GAME_MOVE_CAPACITY = 80,
-        BC_GAME_HISTORY_CAPACITY = 103,
-        BC_GAME_SEARCH_HISTORY_CAPACITY = BC_GAME_HISTORY_CAPACITY + 24
-    };
+    constexpr int kMoveCapacity = 80;
+    constexpr int kHistoryCapacity = 103;
+    constexpr int kSearchHistoryCapacity = kHistoryCapacity + 24;
 
     struct BCGame {
-        Position position;
+        recoveredCore::Position position;
         /* Original committed slots 1..103 plus hypothetical search slots 104..127.
          * Slot 0 is represented by the lower boundary, not a stored record. */
-        BCMove history[BC_GAME_SEARCH_HISTORY_CAPACITY];
+        BCMove history[kSearchHistoryCapacity];
         /* Number of retained records, including hypothetical moves during search. */
         size_t historyCount;
     };
@@ -43,13 +41,13 @@ namespace game {
     /* Restore the complete caller-owned game snapshot. */
     void undo(BCGame *game, const BCGame *snapshot);
 
-    /* Move generation. Both output buffers must hold BC_GAME_MOVE_CAPACITY records. */
+    /* Move generation. Both output buffers must hold kMoveCapacity records. */
 
     /* Preserve recovered INITMOVG ordering; the 80-move cap precedes king-safety filtering. */
-    size_t pseudoMoves(const BCGame *game, BCMove out[BC_GAME_MOVE_CAPACITY]);
+    size_t pseudoMoves(const BCGame *game, BCMove out[kMoveCapacity]);
 
     /* Filter pseudo moves for own-king safety while retaining their order. */
-    size_t legalMoves(const BCGame *game, BCMove out[BC_GAME_MOVE_CAPACITY]);
+    size_t legalMoves(const BCGame *game, BCMove out[kMoveCapacity]);
 
     /* Board queries. Position board and piece lists must be consistent. */
 
@@ -60,11 +58,11 @@ namespace game {
     unsigned castlingRights(const BCGame *game, unsigned side);
 
     /* Test whether the given side attacks an engine 0x88 square. */
-    int attacks(const Position *position, unsigned side, unsigned square);
+    int attacks(const recoveredCore::Position *position, unsigned side, unsigned square);
 
     /* Exposed for translation checks; geometry and blockers only, not a move validator. */
-    int pieceAttacks(const Position *position, unsigned piece, unsigned side, unsigned from,
-                     unsigned to);
+    int pieceAttacks(const recoveredCore::Position *position, unsigned piece, unsigned side,
+                     unsigned from, unsigned to);
 
     /* Trusted search operations. Candidates must come from recovered move generation. */
 

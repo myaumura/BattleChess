@@ -143,21 +143,21 @@ namespace animation {
         node->status = 1;
         int skip = 0,
             halfOrientations = active->typeId == 1 || active->typeId == 3 || active->typeId == 6;
-        if (animation->flat && (active->type == BC_TURN || active->type == BC_HALF_WALK ||
-                                active->type == BC_TRANSFORM || active->type == BC_COMBAT)) {
-            if (active->type == BC_COMBAT)
+        if (animation->flat && (active->type == kTurn || active->type == kHalfWalk ||
+                                active->type == kTransform || active->type == kCombat)) {
+            if (active->type == kCombat)
                 animation->combatState = 1;
             skip = 1;
         }
-        if (animation->flat && active->type == BC_APPROACH) {
+        if (animation->flat && active->type == kApproach) {
             if (source == destination || node->arg < 2)
                 skip = 1;
             else
-                active->type = BC_WALK;
+                active->type = kWalk;
         }
         if (!skip)
             switch (active->type) {
-            case BC_WALK:
+            case kWalk:
                 if (destination >= 64)
                     goto invalid;
                 active->sx = animation->anchorsX[sprite->square];
@@ -171,20 +171,20 @@ namespace animation {
                                                                         : active->orientation));
                 active->timing = timing(animation, active->typeId, active->orientation);
                 break;
-            case BC_HALF_WALK:
-            case BC_SLIDE:
+            case kHalfWalk:
+            case kSlide:
                 if (destination >= 8)
                     goto invalid;
                 active->tx = animation->assets.offsetX[destination];
                 active->ty = animation->assets.offsetY[destination];
-                if (active->type == BC_HALF_WALK) {
+                if (active->type == kHalfWalk) {
                     active->clip =
                         clip(animation, active->typeId - 1,
                              halfOrientations ? active->orientation >> 1 : active->orientation);
                     active->timing = timing(animation, active->typeId, active->orientation);
                 }
                 break;
-            case BC_APPROACH:
+            case kApproach:
                 if (destination >= 64)
                     goto invalid;
                 sprite->square = destination;
@@ -203,10 +203,10 @@ namespace animation {
                          halfOrientations ? active->orientation >> 1 : active->orientation);
                 active->timing = timing(animation, active->typeId, active->orientation);
                 break;
-            case BC_TURN:
+            case kTurn:
                 animation->board[source] = (animation->board[source] & 0x47) | (destination << 3);
                 break;
-            case BC_STAND:
+            case kStand:
                 if (destination >= 64)
                     goto invalid;
                 active->side = 255;
@@ -222,13 +222,13 @@ namespace animation {
                     animation->spriteAt[destination] = animation->spriteAt[source];
                 }
                 break;
-            case BC_TRANSFORM:
+            case kTransform:
                 active->clip = clip(animation, active->typeId - 1, destination + 14);
                 animation->board[source] =
                     (animation->board[source] & 0x47) |
                     (destination < 2 ? destination << 5 : (sprite->x < 161 ? 24 : 56));
                 break;
-            case BC_COMBAT:
+            case kCombat:
                 if (destination > 1)
                     goto invalid;
                 active->side = destination;
@@ -262,7 +262,7 @@ namespace animation {
          * HANDLESL (0x147a2). */
         int handle(BCAnimation *animation, BCAnimActive *active) {
             BCAnimSprite *sprite = &animation->sprites[active->sprite];
-            if (active->type == BC_STAND) {
+            if (active->type == kStand) {
                 if (!animation->assets.standing) {
                     animation->error = 1;
                     return 0;
@@ -279,7 +279,7 @@ namespace animation {
                 }
                 return 1;
             }
-            if (active->type == BC_COMBAT) {
+            if (active->type == kCombat) {
                 if (animation->combatState == 1)
                     return 0;
                 if (active->finished) {
@@ -312,7 +312,7 @@ namespace animation {
                     active->started = 0;
                 return 0;
             }
-            if (active->type == BC_TURN) {
+            if (active->type == kTurn) {
                 if (active->turn && !timed(animation, active))
                     return 0;
                 if (!active->started) {
@@ -350,14 +350,14 @@ namespace animation {
                     active->started = 0;
                 return 0;
             }
-            if (active->type == BC_SLIDE || active->type == BC_TRANSFORM) {
+            if (active->type == kSlide || active->type == kTransform) {
                 if (active->delay) {
                     --active->delay;
                     return 0;
                 }
             } else if (!timed(animation, active))
                 return 0;
-            if (active->type == BC_TRANSFORM) {
+            if (active->type == kTransform) {
                 position(animation, sprite, active->started ? sprite->x : sprite->targetX,
                          active->started ? sprite->y : sprite->targetY,
                          active->clip.first + active->frame);
@@ -367,7 +367,7 @@ namespace animation {
             if (!active->started) {
                 active->started = 1;
                 active->frame = 0;
-                if (active->type == BC_WALK) {
+                if (active->type == kWalk) {
                     active->n = animation->flat ? 16 : active->clip.count;
                     active->k = 1;
                     position(animation, sprite, active->sx, active->sy, active->clip.first);
@@ -375,11 +375,11 @@ namespace animation {
                 }
                 active->sx = sprite->targetX;
                 active->sy = sprite->targetY;
-                if (active->type == BC_SLIDE || active->type == BC_HALF_WALK) {
+                if (active->type == kSlide || active->type == kHalfWalk) {
                     active->tx += active->sx;
                     active->ty += active->sy;
                 }
-                active->n = active->type == BC_SLIDE
+                active->n = active->type == kSlide
                                 ? 6
                                 : (active->whole ? active->clip.count : active->clip.count / 2);
                 active->k = 0;
@@ -387,7 +387,7 @@ namespace animation {
                     animation->error = 1;
                     return 0;
                 }
-                if (active->type == BC_HALF_WALK) {
+                if (active->type == kHalfWalk) {
                     active->k = 1;
                     position(animation, sprite, active->sx, active->sy, active->clip.first);
                     active->frame = 1;
@@ -399,7 +399,7 @@ namespace animation {
                     return 0;
                 }
             }
-            if (active->type == BC_WALK) {
+            if (active->type == kWalk) {
                 if (active->k >= active->n) {
                     sprite->targetX = active->tx;
                     sprite->targetY = active->ty;
@@ -407,19 +407,19 @@ namespace animation {
                 }
                 ++active->frame;
             }
-            uint32_t frame = active->type == BC_SLIDE
+            uint32_t frame = active->type == kSlide
                                  ? sprite->frame
                                  : active->clip.first + (animation->flat ? 0 : active->frame);
             interpolate(animation, sprite, active, active->k++, frame);
-            if (active->type != BC_WALK)
+            if (active->type != kWalk)
                 ++active->frame;
-            if ((active->type == BC_SLIDE || active->type == BC_HALF_WALK) &&
+            if ((active->type == kSlide || active->type == kHalfWalk) &&
                 active->k == active->n + 1) {
                 sprite->targetX = active->tx;
                 sprite->targetY = active->ty;
                 return 1;
             }
-            if (active->type == BC_APPROACH && active->k == active->n) {
+            if (active->type == kApproach && active->k == active->n) {
                 sprite->targetX = active->tx;
                 sprite->targetY = active->ty;
                 return 1;

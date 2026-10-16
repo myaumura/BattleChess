@@ -5,14 +5,14 @@
 namespace setupBoard {
     /* Original: CHECKBOA, file offset 0x6eb8.
      * Purpose: Validate setup positions in original error priority, with native bounds checks. */
-    const char *validate(const Position *position) {
+    const char *validate(const recoveredCore::Position *position) {
         unsigned pieceCount[2] = {}, kingCount[2] = {}, kingSquare[2] = {};
         if (!position || position->side > 1)
             return "Invalid board data.";
         for (unsigned square = 0; square < 120; ++square) {
             if (square & 0x88)
                 continue;
-            Square cell = position->board[square];
+            recoveredCore::Square cell = position->board[square];
             if (cell.piece > 6 || cell.side > 1)
                 return "Invalid board data.";
             if (!cell.piece)
@@ -41,8 +41,8 @@ namespace setupBoard {
         for (unsigned file = 0; file < 8; ++file)
             if (position->board[file].piece == 6 || position->board[file + 0x70].piece == 6)
                 return "Pawns in final rank.";
-        Position rebuilt = *position;
-        calculate_piece_lists(&rebuilt);
+        recoveredCore::Position rebuilt = *position;
+        recoveredCore::calculatePieceLists(&rebuilt);
         if (game::attacks(&rebuilt, position->side, kingSquare[position->side ^ 1]))
             return position->side ? "White is in Check." : "Black is in Check.";
         return nullptr;
@@ -50,12 +50,12 @@ namespace setupBoard {
 
     /* Original: FUN_000070ce, file offset 0x70ce.
      * Purpose: Commit a valid setup, rebuild piece lists, and clear native move history. */
-    int commit(game::BCGame *game, const Position *position) {
+    int commit(game::BCGame *game, const recoveredCore::Position *position) {
         if (!game || validate(position))
             return 0;
-        Position rebuilt = *position;
+        recoveredCore::Position rebuilt = *position;
         rebuilt.opponent = rebuilt.side ^ 1;
-        calculate_piece_lists(&rebuilt);
+        recoveredCore::calculatePieceLists(&rebuilt);
         memset(game, 0, sizeof *game);
         game->position = rebuilt;
         return 1;

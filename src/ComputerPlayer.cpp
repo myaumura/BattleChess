@@ -26,7 +26,7 @@ namespace {
             if (!after.historyCount)
                 return std::nullopt;
             game::BCMove played = after.history[after.historyCount - 1];
-            game::BCMove candidates[game::BC_GAME_MOVE_CAPACITY];
+            game::BCMove candidates[game::kMoveCapacity];
             size_t count = game::pseudoMoves(&pastPositions[ply], candidates);
             size_t ordinal = 0;
             while (ordinal < count && !sameMove(candidates[ordinal], played))
@@ -82,7 +82,7 @@ void ComputerPlayer::start(const game::BCGame &game, const std::vector<game::BCG
         if (ordinals &&
             openingBook::move(original_opening_book, sizeof original_opening_book, ordinals->data(),
                               ordinals->size(), &output.randomState, &ordinal)) {
-            game::BCMove candidates[game::BC_GAME_MOVE_CAPACITY];
+            game::BCMove candidates[game::kMoveCapacity];
             size_t count = game::pseudoMoves(&game, candidates);
             if (ordinal >= count)
                 throw std::runtime_error("Original opening book returned an invalid ordinal");

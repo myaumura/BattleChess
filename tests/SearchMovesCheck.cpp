@@ -17,9 +17,9 @@ static int record(void *context, game::BCMove move) {
 static game::BCGame emptyGame(void) {
     game::BCGame game = {};
     game.position.opponent = 1;
-    insert_piece(&game.position, 1, 0, 4);
-    insert_piece(&game.position, 1, 1, 0x74);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 1, 0, 4);
+    recoveredCore::insertPiece(&game.position, 1, 1, 0x74);
+    recoveredCore::calculatePieceLists(&game.position);
     return game;
 }
 /* Native check: compare exact original eight-byte record fields. */
@@ -31,8 +31,8 @@ static void expect(game::BCMove move, unsigned to, unsigned from, unsigned speci
 /* Native check runner: independent expected SEARCHSM order and transactional PERFORM. */
 int main(void) {
     game::BCGame game = emptyGame();
-    insert_piece(&game.position, 3, 0, 0x33);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 3, 0, 0x33);
+    recoveredCore::calculatePieceLists(&game.position);
     Trace trace = {};
     assert(!searchMoves::quietFrom(&game, 0x33, record, &trace));
     static const unsigned rook_destinations[] = {0x23, 0x13, 0x03, 0x43, 0x53, 0x63, 0x73,
@@ -45,12 +45,12 @@ int main(void) {
     assert(searchMoves::quietFrom(&game, 0x33, record, &trace) && trace.count == 3);
 
     game = emptyGame();
-    insert_piece(&game.position, 6, 0, 0x32);
-    insert_piece(&game.position, 6, 0, 0x34);
-    insert_piece(&game.position, 5, 0, 0x22);
-    insert_piece(&game.position, 3, 0, 0x03);
-    insert_piece(&game.position, 2, 1, 0x43);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 6, 0, 0x32);
+    recoveredCore::insertPiece(&game.position, 6, 0, 0x34);
+    recoveredCore::insertPiece(&game.position, 5, 0, 0x22);
+    recoveredCore::insertPiece(&game.position, 3, 0, 0x03);
+    recoveredCore::insertPiece(&game.position, 2, 1, 0x43);
+    recoveredCore::calculatePieceLists(&game.position);
     trace = Trace{};
     assert(!searchMoves::capturesTo(&game, 0x43, record, &trace));
     assert(trace.count == 4);
@@ -60,9 +60,9 @@ int main(void) {
     expect(trace.moves[3], 0x43, 0x03, 0, 3, 2);
 
     game = emptyGame();
-    insert_piece(&game.position, 6, 0, 0x63);
-    insert_piece(&game.position, 3, 1, 0x72);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 6, 0, 0x63);
+    recoveredCore::insertPiece(&game.position, 3, 1, 0x72);
+    recoveredCore::calculatePieceLists(&game.position);
     trace = Trace{};
     assert(!searchMoves::capturesTo(&game, 0x72, record, &trace) && trace.count == 4);
     for (unsigned i = 0; i < 4; ++i)
@@ -74,9 +74,9 @@ int main(void) {
     expect(trace.moves[1], 0x73, 0x63, 1, 3, 0);
 
     game = emptyGame();
-    insert_piece(&game.position, 3, 0, 0);
-    insert_piece(&game.position, 3, 0, 7);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 3, 0, 0);
+    recoveredCore::insertPiece(&game.position, 3, 0, 7);
+    recoveredCore::calculatePieceLists(&game.position);
     assert(game::castlingRights(&game, 0) == 3);
     trace = Trace{};
     assert(!searchMoves::castles(&game, record, &trace) && trace.count == 2);
@@ -89,10 +89,10 @@ int main(void) {
     expect(trace.moves[0], 2, 4, 1, 1, 0);
 
     game = emptyGame();
-    insert_piece(&game.position, 6, 0, 0x42);
-    insert_piece(&game.position, 6, 0, 0x44);
-    insert_piece(&game.position, 6, 1, 0x43);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 6, 0, 0x42);
+    recoveredCore::insertPiece(&game.position, 6, 0, 0x44);
+    recoveredCore::insertPiece(&game.position, 6, 1, 0x43);
+    recoveredCore::calculatePieceLists(&game.position);
     game.history[game.historyCount++] = game::BCMove{0x43, 0x63, 0, 6, 0};
     trace = Trace{};
     assert(!searchMoves::enPassant(&game, record, &trace) && trace.count == 2);
@@ -104,18 +104,18 @@ int main(void) {
     /* CHECK 0xc558 scans root history plus search slots; hypothetical PERFORM
      * must not run STOREMOV and discard an old rook/king destination. */
     game = emptyGame();
-    insert_piece(&game.position, 3, 0, 7);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 3, 0, 7);
+    recoveredCore::calculatePieceLists(&game.position);
     game.position.side = 1;
     game.position.opponent = 0;
-    game.historyCount = game::BC_GAME_HISTORY_CAPACITY;
+    game.historyCount = game::kHistoryCapacity;
     for (size_t i = 0; i < game.historyCount; ++i)
         game.history[i] = game::BCMove{0x22, 0x10, 0, 5, 0};
     game.history[0] = game::BCMove{7, 0x17, 0, 3, 0};
     assert(game::castlingRights(&game, 0) == 0);
     game::BCGame root_history_game = game;
     assert(game::searchApply(&game, game::BCMove{0x73, 0x74, 0, 1, 0}));
-    assert(game.historyCount == game::BC_GAME_HISTORY_CAPACITY + 1);
+    assert(game.historyCount == game::kHistoryCapacity + 1);
     assert(game.history[0].to == 7 && game::castlingRights(&game, 0) == 0);
     trace = Trace{};
     assert(!searchMoves::castles(&game, record, &trace) && trace.count == 0);
@@ -127,7 +127,7 @@ int main(void) {
         assert(game::searchApply(
             &game, game::BCMove{static_cast<uint16_t>(to), static_cast<uint16_t>(from), 0, 1, 0}));
     }
-    assert(game.historyCount == game::BC_GAME_SEARCH_HISTORY_CAPACITY);
+    assert(game.historyCount == game::kSearchHistoryCapacity);
     assert(game.history[0].to == 7);
     game::BCGame full_search_game = game;
     assert(!game::searchApply(&game, game::BCMove{0x73, 0x74, 0, 1, 0}));
@@ -137,50 +137,50 @@ int main(void) {
     assert(memcmp(&game, &full_search_game, sizeof game) == 0);
     game = root_history_game;
     assert(game::commitSearchMove(&game, game::BCMove{0x73, 0x74, 0, 1, 0}));
-    assert(game.historyCount == game::BC_GAME_HISTORY_CAPACITY && game.history[0].to == 0x22);
-    assert(game.history[game::BC_GAME_HISTORY_CAPACITY - 1].to == 0x73);
+    assert(game.historyCount == game::kHistoryCapacity && game.history[0].to == 0x22);
+    assert(game.history[game::kHistoryCapacity - 1].to == 0x73);
     game = root_history_game;
     assert(game::apply(&game, game::BCMove{0x73, 0x74, 0, 1, 0}, nullptr));
-    assert(game.historyCount == game::BC_GAME_HISTORY_CAPACITY && game.history[0].to == 0x22);
+    assert(game.historyCount == game::kHistoryCapacity && game.history[0].to == 0x22);
 
     /* SEARCHSM does not inherit INITMOVG's 80-record truncation. */
     game = emptyGame();
     static const unsigned queen_squares[] = {0x11, 0x13, 0x15, 0x17, 0x51, 0x53, 0x55, 0x57};
     for (unsigned i = 0; i < 8; ++i)
-        insert_piece(&game.position, 2, 0, queen_squares[i]);
-    calculate_piece_lists(&game.position);
+        recoveredCore::insertPiece(&game.position, 2, 0, queen_squares[i]);
+    recoveredCore::calculatePieceLists(&game.position);
     trace = Trace{};
     for (unsigned i = 0; i < 8; ++i)
         assert(!searchMoves::quietFrom(&game, queen_squares[i], record, &trace));
-    assert(trace.count > game::BC_GAME_MOVE_CAPACITY);
+    assert(trace.count > game::kMoveCapacity);
 
     /* Pinned rook may be emitted, but direct search application must roll back. */
     game = emptyGame();
     game.position.board[0x74].piece = 0;
-    insert_piece(&game.position, 1, 1, 0x77);
-    insert_piece(&game.position, 3, 1, 0x74);
-    insert_piece(&game.position, 3, 0, 0x14);
-    calculate_piece_lists(&game.position);
+    recoveredCore::insertPiece(&game.position, 1, 1, 0x77);
+    recoveredCore::insertPiece(&game.position, 3, 1, 0x74);
+    recoveredCore::insertPiece(&game.position, 3, 0, 0x14);
+    recoveredCore::calculatePieceLists(&game.position);
     game::BCGame before = game;
     assert(!game::searchApply(&game, game::BCMove{0x13, 0x14, 0, 3, 0}));
     assert(memcmp(&before, &game, sizeof game) == 0);
-    int white_index = game.position.board[0x14].list_index;
-    int black_index = game.position.board[0x74].list_index;
+    int white_index = game.position.board[0x14].listIndex;
+    int black_index = game.position.board[0x74].listIndex;
     assert(game::searchApply(&game, game::BCMove{0x74, 0x14, 0, 3, 3}));
-    assert(game.position.board[0x74].list_index == white_index);
+    assert(game.position.board[0x74].listIndex == white_index);
     assert(game.position.pieces[1][black_index].piece == 0);
-    assert(game.position.last_piece[1] == before.position.last_piece[1]);
+    assert(game.position.lastPiece[1] == before.position.lastPiece[1]);
     assert(game.position.side == 1 && game.historyCount == 1);
 
     /* Pawn promotion retains its former pawn slot; do not sort/rebuild lists. */
     game = emptyGame();
-    insert_piece(&game.position, 6, 0, 0x60);
-    insert_piece(&game.position, 6, 0, 0x16);
-    calculate_piece_lists(&game.position);
-    int pawn_index = game.position.board[0x60].list_index;
+    recoveredCore::insertPiece(&game.position, 6, 0, 0x60);
+    recoveredCore::insertPiece(&game.position, 6, 0, 0x16);
+    recoveredCore::calculatePieceLists(&game.position);
+    int pawn_index = game.position.board[0x60].listIndex;
     assert(game::searchApply(&game, game::BCMove{0x70, 0x60, 1, 2, 0}));
-    assert(game.position.board[0x70].list_index == pawn_index);
+    assert(game.position.board[0x70].listIndex == pawn_index);
     assert(game.position.pieces[0][pawn_index].piece == 2);
-    assert(game.position.last_nonpawn[0] == pawn_index);
+    assert(game.position.lastNonpawn[0] == pawn_index);
     return 0;
 }

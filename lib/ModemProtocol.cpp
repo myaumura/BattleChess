@@ -13,9 +13,9 @@ namespace modemProtocol {
     } // namespace
 
     /* SENDBLOC 0x10ede: original wire format, with native capacity/input guards. */
-    size_t encode(uint8_t out[BC_MODEM_FRAME_CAPACITY], uint8_t type, const uint8_t *payload,
+    size_t encode(uint8_t out[kFrameCapacity], uint8_t type, const uint8_t *payload,
                   size_t payloadSize) {
-        if (!out || (type & 0xf0) != 0xa0 || payloadSize > BC_MODEM_FRAME_CAPACITY - 4 ||
+        if (!out || (type & 0xf0) != 0xa0 || payloadSize > kFrameCapacity - 4 ||
             (payloadSize && !payload))
             return 0;
         /* Permit an in-place payload while installing its two-byte header. */
@@ -31,7 +31,7 @@ namespace modemProtocol {
      * reject lengths below 4 instead of reproducing the original underflow. */
     int frameValid(const uint8_t *frame, size_t size) {
         uint8_t expected[2];
-        if (!frame || size < 4 || size > BC_MODEM_FRAME_CAPACITY || (frame[0] & 0xf0) != 0xa0 ||
+        if (!frame || size < 4 || size > kFrameCapacity || (frame[0] & 0xf0) != 0xa0 ||
             (frame[1] & 0x7f) != size)
             return 0;
         checksum(frame, size - 2, expected);

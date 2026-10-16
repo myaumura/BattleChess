@@ -34,9 +34,9 @@ namespace {
         SDL_Renderer *rendererPtr;
         const fs::path &screenshotPath;
         unsigned cases = 0;
-        Position position{};
+        recoveredCore::Position position{};
 
-        void exerciseMove(const Position &position, game::BCMove move, bool flat);
+        void exerciseMove(const recoveredCore::Position &position, game::BCMove move, bool flat);
         void checkPawnMovement();
         void checkCapturePairs();
         void checkPieceDirections();
@@ -46,7 +46,8 @@ namespace {
 
     /* Native integration check; no original address. Drive a real recovered
      * animation to completion and reject stalled graphs or a lost mover. */
-    void AnimationChecks::exerciseMove(const Position &position, game::BCMove move, bool flat) {
+    void AnimationChecks::exerciseMove(const recoveredCore::Position &position, game::BCMove move,
+                                       bool flat) {
         animation.begin(position, move, flat);
         unsigned ticks = 0;
         while (animation.busy() && ticks++ < kMaxAnimationTicks) {
@@ -84,7 +85,7 @@ namespace {
         for (int choice = 0; choice < 5; ++choice) {
             animation.cancel();
             animation.speed = speeds[choice];
-            reset_board(&position);
+            recoveredCore::resetBoard(&position);
             animation.begin(position, {0x34, 0x14, 0, 6, 0}, false);
             uint32_t started = animation.scene.previousTicks;
             while (animation.busy() && durations[choice] < kMaxAnimationTicks) {
@@ -106,8 +107,8 @@ namespace {
         // A delayed host update must carry its accelerated passes through both castling submoves.
         animation.cancel();
         position = {};
-        insert_piece(&position, 1, 0, 4);
-        insert_piece(&position, 3, 0, 7);
+        recoveredCore::insertPiece(&position, 1, 0, 4);
+        recoveredCore::insertPiece(&position, 3, 0, 7);
         animation.begin(position, {6, 4, 1, 1, 0}, false);
         animation.tick(animation.scene.previousTicks + 12000);
         assert(!animation.busy());
@@ -119,7 +120,7 @@ namespace {
         animation.fast = savedFast;
         animation.soundEnabled = savedSound;
         animation.cancel();
-        reset_board(&position);
+        recoveredCore::resetBoard(&position);
         exerciseMove(position, {0x34, 0x14, 0, 6, 0}, false);
         exerciseMove(position, {0x34, 0x14, 0, 6, 0}, true);
     }
@@ -135,8 +136,8 @@ namespace {
                                   : piece == 1             ? 0x34
                                                            : 0x37;
                     position = {};
-                    insert_piece(&position, piece, side, 0x33);
-                    insert_piece(&position, victim, 1 - side, to);
+                    recoveredCore::insertPiece(&position, piece, side, 0x33);
+                    recoveredCore::insertPiece(&position, victim, 1 - side, to);
                     exerciseMove(position, {to, 0x33, 0, uint8_t(piece), uint8_t(victim)}, false);
                 }
     }
@@ -151,13 +152,13 @@ namespace {
                     (piece == 6 && to != 0x43) || (piece == 2 && dx && dy && dx != dy))
                     continue;
                 position = {};
-                insert_piece(&position, piece, 0, 0x33);
+                recoveredCore::insertPiece(&position, piece, 0, 0x33);
                 exerciseMove(position, {uint16_t(to), 0x33, 0, uint8_t(piece), 0}, false);
             }
     }
 
     void AnimationChecks::checkKnightMoves() {
-        reset_board(&position);
+        recoveredCore::resetBoard(&position);
         for (game::BCMove move : std::initializer_list<game::BCMove>{{0x20, 1, 0, 5, 0},
                                                                      {0x22, 1, 0, 5, 0},
                                                                      {0x25, 6, 0, 5, 0},
@@ -169,12 +170,12 @@ namespace {
 
     void AnimationChecks::checkSpecialMoves() {
         position = {};
-        insert_piece(&position, 1, 0, 4);
-        insert_piece(&position, 3, 0, 7);
+        recoveredCore::insertPiece(&position, 1, 0, 4);
+        recoveredCore::insertPiece(&position, 3, 0, 7);
         exerciseMove(position, {6, 4, 1, 1, 0}, false);
         position = {};
-        insert_piece(&position, 6, 0, 0x44);
-        insert_piece(&position, 6, 1, 0x43);
+        recoveredCore::insertPiece(&position, 6, 0, 0x44);
+        recoveredCore::insertPiece(&position, 6, 1, 0x43);
         exerciseMove(position, {0x53, 0x44, 1, 6, 0}, false);
     }
 
@@ -217,7 +218,7 @@ void Application::checkModemRemoteMove() {
                     session.game.position.board[0x34].piece == 6,
                 "Modem remote move");
         saveGame::BCSaveFile candidate{};
-        Position restored{};
+        recoveredCore::Position restored{};
         saveGame::BCSaveSettings restoredSettings{};
         require(saveGame::encode(&candidate, &session.game.position, &settings) &&
                     saveGame::decode(&restored, &restoredSettings, candidate.bytes,
@@ -317,10 +318,10 @@ void Application::checkCustomCursors() {
     session.pending.reset();
     session.game.position = {};
     session.game.position.opponent = 1;
-    insert_piece(&session.game.position, 1, 0, 4);
-    insert_piece(&session.game.position, 1, 1, 0x77);
-    insert_piece(&session.game.position, 3, 1, 0x64);
-    calculate_piece_lists(&session.game.position);
+    recoveredCore::insertPiece(&session.game.position, 1, 0, 4);
+    recoveredCore::insertPiece(&session.game.position, 1, 1, 0x77);
+    recoveredCore::insertPiece(&session.game.position, 3, 1, 0x64);
+    recoveredCore::calculatePieceLists(&session.game.position);
     assert(game::inCheck(&session.game));
     render();
     SDL_Cursor *checkedCursor = SDL_GetCursor();
@@ -394,10 +395,10 @@ void Application::checkBoardInteraction() {
 void Application::preparePromotionPosition() {
     session.game = {};
     session.game.position.opponent = 1;
-    insert_piece(&session.game.position, 1, 0, 4);
-    insert_piece(&session.game.position, 1, 1, 0x74);
-    insert_piece(&session.game.position, 6, 0, 0x60);
-    calculate_piece_lists(&session.game.position);
+    recoveredCore::insertPiece(&session.game.position, 1, 0, 4);
+    recoveredCore::insertPiece(&session.game.position, 1, 1, 0x74);
+    recoveredCore::insertPiece(&session.game.position, 6, 0, 0x60);
+    recoveredCore::calculatePieceLists(&session.game.position);
 }
 
 void Application::checkPromotionSelection() {
@@ -592,10 +593,10 @@ void Application::checkStalemateReset() {
     session.game = {};
     session.game.position.side = 1;
     session.game.position.opponent = 0;
-    insert_piece(&session.game.position, 1, 1, 0x70);
-    insert_piece(&session.game.position, 1, 0, 0x52);
-    insert_piece(&session.game.position, 2, 0, 0x51);
-    calculate_piece_lists(&session.game.position);
+    recoveredCore::insertPiece(&session.game.position, 1, 1, 0x70);
+    recoveredCore::insertPiece(&session.game.position, 1, 0, 0x52);
+    recoveredCore::insertPiece(&session.game.position, 2, 0, 0x51);
+    recoveredCore::calculatePieceLists(&session.game.position);
     finishTurn();
     assert(alertId == 406 && message == "Stalemate. How boring!");
     dismissAlert(1);

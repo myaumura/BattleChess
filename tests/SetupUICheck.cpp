@@ -3,8 +3,8 @@
 
 namespace {
     SetupUI makeInitialSetup() {
-        Position position{};
-        reset_board(&position);
+        recoveredCore::Position position{};
+        recoveredCore::resetBoard(&position);
         SetupUI ui{};
         ui.begin(position);
         return ui;

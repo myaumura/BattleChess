@@ -80,9 +80,9 @@ void Application::renderBoard() {
                          animation.displays(session.game.position, flat);
     if (originalScene)
         animation.draw(false);
-    const Position &shown = editing ? setup.position : session.game.position;
+    const recoveredCore::Position &shown = editing ? setup.position : session.game.position;
     uint8_t display[64];
-    setup_display_board(&shown, display);
+    recoveredCore::setupDisplayBoard(&shown, display);
     // PLACE / INSERTFO: back ranks first, equal-y sprites newest first.
     if (!originalScene)
         for (int row = 0; row < 8; ++row)
@@ -104,10 +104,10 @@ void Application::renderBoard() {
     if (editing)
         for (int side = 0; side < 2; ++side)
             for (int piece = 1; piece <= 6; ++piece) {
-                Position sample{};
-                insert_piece(&sample, piece, side, 0);
+                recoveredCore::Position sample{};
+                recoveredCore::insertPiece(&sample, piece, side, 0);
                 uint8_t codes[64];
-                setup_display_board(&sample, codes);
+                recoveredCore::setupDisplayBoard(&sample, codes);
                 int shape = flat_shapes[codes[56] & 63] - 17;
                 auto g = flat_piece_shapes[shape];
                 drawTexture(rendererPtr, textures.flatPieces[side * 6 + shape].get(),
@@ -115,10 +115,10 @@ void Application::renderBoard() {
                             g.width, g.height);
             }
     if (editing && setup.heldPiece) {
-        Position sample{};
-        insert_piece(&sample, setup.heldPiece, setup.heldSide, 0);
+        recoveredCore::Position sample{};
+        recoveredCore::insertPiece(&sample, setup.heldPiece, setup.heldSide, 0);
         uint8_t codes[64];
-        setup_display_board(&sample, codes);
+        recoveredCore::setupDisplayBoard(&sample, codes);
         int shape = flat_shapes[codes[56] & 63] - 17;
         auto g = flat_piece_shapes[shape];
         drawTexture(rendererPtr, textures.flatPieces[setup.heldSide * 6 + shape].get(),

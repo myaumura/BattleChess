@@ -10,8 +10,8 @@
 #endif
 // Native validation (no original entrypoint): Run the save game check regression assertions.
 int main(void) {
-    Position p = {}, loaded = {};
-    reset_board(&p);
+    recoveredCore::Position p = {}, loaded = {};
+    recoveredCore::resetBoard(&p);
     saveGame::BCSaveFile file;
     memset(&file, 0xa5, sizeof file);
     saveGame::BCSaveSettings settings = {3, 1, 2, 1, 1, 1}, decoded;
@@ -58,7 +58,7 @@ int main(void) {
     assert(fclose(extra) == 0);
     assert(!saveGame::read(path, &disk, &loaded, &decoded));
     assert(unlink(path) == 0);
-    Position before = loaded;
+    recoveredCore::Position before = loaded;
     assert(!saveGame::decode(&loaded, &decoded, file.bytes, 77));
     file.bytes[41] = 0x77;
     assert(!saveGame::decode(&loaded, &decoded, file.bytes, 78));

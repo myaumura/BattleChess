@@ -59,7 +59,7 @@ int main() {
         auto turn = finish(player);
         if (!turn.search.hasMove)
             break;
-        game::BCMove legal[game::BC_GAME_MOVE_CAPACITY];
+        game::BCMove legal[game::kMoveCapacity];
         size_t count = game::legalMoves(&game, legal);
         bool found = false;
         for (size_t i = 0; i < count; ++i)

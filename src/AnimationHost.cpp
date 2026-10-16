@@ -108,11 +108,11 @@ uint32_t AnimationHost::standing(void *, uint8_t displayByte, int flat) {
 }
 // Native platform adapter (no direct original address): check whether the current scene can
 // preserve its sprite state for a move.
-bool AnimationHost::displays(const Position &position, bool flat) const {
+bool AnimationHost::displays(const recoveredCore::Position &position, bool flat) const {
     if (!ready || scene.flat != flat)
         return false;
     uint8_t board[64];
-    setup_display_board(&position, board);
+    recoveredCore::setupDisplayBoard(&position, board);
     for (int i = 0; i < 64; ++i)
         if ((board[i] & 0x47) != (scene.board[i] & 0x47))
             return false;
@@ -120,14 +120,14 @@ bool AnimationHost::displays(const Position &position, bool flat) const {
 }
 // Native platform adapter (no direct original address): initialize a move and split compound moves
 // for sequential playback.
-void AnimationHost::begin(const Position &position, game::BCMove move, bool flat) {
+void AnimationHost::begin(const recoveredCore::Position &position, game::BCMove move, bool flat) {
     if (running)
         throw std::runtime_error("Animation already active");
     bool preserve = displays(position, flat);
     if (!preserve) {
         animation::reset(&scene);
         scene.flat = flat;
-        setup_display_board(&position, scene.board);
+        recoveredCore::setupDisplayBoard(&position, scene.board);
     }
     moveCount = animationPlan::splitMove(move, subMoves);
     if (!moveCount)
@@ -206,7 +206,7 @@ void AnimationHost::initializeSprites(const animation::BCAnimation &previous, co
 void AnimationHost::configureCombat(const uint8_t *board) {
     int role0Type = 0, role1Type = 0;
     for (auto &node : scene.nodes)
-        if (node.type == animation::BC_COMBAT) {
+        if (node.type == animation::kCombat) {
             if (node.dest == 0)
                 role0Type = board[node.source] & 7;
             else
@@ -263,10 +263,11 @@ void AnimationHost::finishMove() {
     if (originalMove.special && originalMove.piece != 1 && originalMove.piece != 6) {
         int destination = presentation::engineToDisplay(originalMove.to);
         auto &sprite = scene.sprites[scene.spriteAt[destination]];
-        Position promoted{};
-        insert_piece(&promoted, originalMove.piece, sprite.color ? 0 : 1, originalMove.to);
+        recoveredCore::Position promoted{};
+        recoveredCore::insertPiece(&promoted, originalMove.piece, sprite.color ? 0 : 1,
+                                   originalMove.to);
         uint8_t board[64];
-        setup_display_board(&promoted, board);
+        recoveredCore::setupDisplayBoard(&promoted, board);
         scene.board[destination] = board[destination];
         sprite.frame = standing(this, board[destination], scene.flat);
         sprite.order = ++scene.order;
