@@ -9,11 +9,11 @@ namespace {
 } // namespace
 
 ModemHost::ModemHost(const std::string &path) {
-    session.fd = path.empty() ? -1 : bc_modem_open(path.c_str());
+    session.fd = path.empty() ? -1 : modemSession::open(path.c_str());
     session.cancelled = [](void *context) {
         return static_cast<int>(static_cast<ModemHost *>(context)->stopRequested.load());
     };
-    session.cancel_context = this;
+    session.cancelContext = this;
 }
 
 ModemHost::~ModemHost() {
@@ -107,7 +107,7 @@ std::optional<ModemHost::Job> ModemHost::takeNextJob(bool receive) {
     else if (!outgoingJobs.empty()) {
         job = outgoingJobs.front();
         outgoingJobs.pop_front();
-    } else if (receive && bc_modem_available(&session))
+    } else if (receive && modemSession::available(&session))
         job.operation = Operation::receivePacket;
     else
         return {};
@@ -126,20 +126,20 @@ ModemHost::Result ModemHost::execute(const Job &job) {
     };
     switch (job.operation) {
     case Operation::sendText:
-        result.status = bc_modem_write(&session, job.bytes.data(), job.size);
+        result.status = modemSession::write(&session, job.bytes.data(), job.size);
         break;
     case Operation::sendPacket:
-        result.status = bc_modem_send_block(&session, result.bytes.data());
+        result.status = modemSession::sendBlock(&session, result.bytes.data());
         break;
     case Operation::acknowledge:
-        result.status = bc_modem_acknowledge(&session);
+        result.status = modemSession::acknowledge(&session);
         break;
     case Operation::hangUp:
-        result.status = bc_modem_hang_up(&session);
+        result.status = modemSession::hangUp(&session);
         break;
     case Operation::receivePacket:
         result.received = true;
-        result.status = bc_modem_read_block(&session, result.bytes.data());
+        result.status = modemSession::readBlock(&session, result.bytes.data());
         break;
     }
     return result;

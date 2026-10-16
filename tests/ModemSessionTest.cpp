@@ -1,5 +1,5 @@
 #define _XOPEN_SOURCE 600
-#include "../lib/modem_session.h"
+#include "../lib/ModemSession.h"
 #include <assert.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -11,7 +11,7 @@
 #include <termios.h>
 
 /* Native PTY peer: fixed three-second guard makes broken protocol tests fail. */
-static void read_exact(int fd, uint8_t *bytes, size_t size) {
+static void readExact(int fd, uint8_t *bytes, size_t size) {
     while (size--) {
         struct pollfd descriptor = {fd, POLLIN, 0};
         assert(poll(&descriptor, 1, 3000) == 1);
@@ -26,19 +26,19 @@ static void message(void *context, const char *text) {
 }
 
 /* Native hangup cancellation regression: request cancellation after one guard slice. */
-static int cancel_guard(void *context) {
+static int cancelGuard(void *context) {
     struct timespec now;
     assert(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
-    struct timespec *start = context;
+    struct timespec *start = static_cast<timespec *>(context);
     return (now.tv_sec - start->tv_sec) * 1000000000LL + now.tv_nsec - start->tv_nsec >= 100000000;
 }
 
 /* SENDBLOC 0x10fd6..0x11006: the fifth response fails even when it is ACK.
  * A4 overwrites the caller's buffer before the next six-byte retransmission. */
-static void response_limit(int responses, int expected_result) {
+static void responseLimit(int responses, int expected_result) {
     int master = posix_openpt(O_RDWR | O_NOCTTY);
     assert(master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0);
-    int slave = bc_modem_open(ptsname(master));
+    int slave = modemSession::open(ptsname(master));
     assert(slave >= 0);
     struct termios settings;
     assert(tcgetattr(slave, &settings) == 0);
@@ -53,7 +53,7 @@ static void response_limit(int responses, int expected_result) {
         close(finished[1]);
         uint8_t bytes[6];
         for (int response = 1; response <= responses; ++response) {
-            read_exact(master, bytes, sizeof bytes);
+            readExact(master, bytes, sizeof bytes);
             assert(memcmp(bytes,
                           response == 1 ? "\xa2\x06\x34\x14\xf6\x4a" : "\xa4\x04\xc4\x34\xf6\x4a",
                           6) == 0);
@@ -68,9 +68,9 @@ static void response_limit(int responses, int expected_result) {
     }
     close(master);
     close(finished[0]);
-    BCModemSession session = {slave, 0, 0, 0, 0, 0, 0};
+    modemSession::BCModemSession session = {slave, 0, 0, 0, 0, 0, 0};
     uint8_t bytes[256] = {0xa2, 6, 0x34, 0x14, 0xf6, 0x4a};
-    int actual_result = bc_modem_send_block(&session, bytes);
+    int actual_result = modemSession::sendBlock(&session, bytes);
     assert(write(finished[1], "x", 1) == 1);
     close(finished[1]);
     assert(actual_result == expected_result);
@@ -83,7 +83,7 @@ static void response_limit(int responses, int expected_result) {
 int main(void) {
     int master = posix_openpt(O_RDWR | O_NOCTTY);
     assert(master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0);
-    int slave = bc_modem_open(ptsname(master));
+    int slave = modemSession::open(ptsname(master));
     assert(slave >= 0);
     pid_t peer = fork();
     assert(peer >= 0);
@@ -91,63 +91,63 @@ int main(void) {
         close(slave);
         uint8_t bytes[256];
         const uint8_t move[] = {0xa2, 6, 0x34, 0x14, 0xf6, 0x4a};
-        read_exact(master, bytes, 6);
+        readExact(master, bytes, 6);
         assert(memcmp(bytes, move, 6) == 0);
         assert(write(master, "\xa4\x04\xc4\x34", 4) == 4);
-        read_exact(master, bytes, 6);
+        readExact(master, bytes, 6);
         /* Original reuses overwritten header/data but retains original sums. */
         assert(memcmp(bytes, "\xa4\x04\xc4\x34\xf6\x4a", 6) == 0);
         assert(write(master, "\xa5\x04\xc5\x34", 4) == 4);
-        read_exact(master, bytes, 4);
+        readExact(master, bytes, 4);
         assert(memcmp(bytes, "ATE\r", 4) == 0);
         assert(write(master, "ATE\rCONNECT\r", 12) == 12);
         assert(write(master, "\xa6\x04\xc6\x34", 4) == 4);
-        read_exact(master, bytes, 4);
+        readExact(master, bytes, 4);
         assert(memcmp(bytes, "\xa5\x04\xc5\x34", 4) == 0);
         assert(write(master, move, 6) == 6);
-        read_exact(master, bytes, 4);
+        readExact(master, bytes, 4);
         assert(memcmp(bytes, "\xa5\x04\xc5\x34", 4) == 0);
-        read_exact(master, bytes, 9);
+        readExact(master, bytes, 9);
         assert(memcmp(bytes, "ATDT 123\r", 9) == 0);
         close(master);
         _exit(0);
     }
     close(master);
     int messages = 0;
-    BCModemSession session = {slave, 0, 0, message, &messages, 0, 0};
-    uint8_t bytes[256] = {0};
+    modemSession::BCModemSession session = {slave, 0, 0, message, &messages, 0, 0};
+    uint8_t bytes[256] = {};
     const uint8_t squares[] = {0x34, 0x14};
     assert(bc_modem_encode(bytes, 0xa2, squares, 2) == 6);
-    assert(bc_modem_send_block(&session, bytes) == 0);
-    assert(bc_modem_write(&session, (const uint8_t *)"ATE\r", 4) == 0);
+    assert(modemSession::sendBlock(&session, bytes) == 0);
+    assert(modemSession::write(&session, (const uint8_t *)"ATE\r", 4) == 0);
     int result;
     do {
-        result = bc_modem_read_block(&session, bytes);
+        result = modemSession::readBlock(&session, bytes);
     } while (result == -1);
     assert(result == 6 && bytes[0] == 0xa2 && bytes[2] == 0x34 && bytes[3] == 0x14);
     assert(messages == 1);
-    assert(bc_modem_acknowledge(&session) == 0);
-    assert(bc_modem_dial(&session, "123") == 0);
+    assert(modemSession::acknowledge(&session) == 0);
+    assert(modemSession::dial(&session, "123") == 0);
     int status;
     assert(waitpid(peer, &status, 0) == peer && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     close(slave);
     master = posix_openpt(O_RDWR | O_NOCTTY);
     assert(master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0);
-    slave = bc_modem_open(ptsname(master));
+    slave = modemSession::open(ptsname(master));
     assert(slave >= 0);
     struct timespec start, end;
     assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
-    BCModemSession cancelling = {slave, 0, 0, 0, 0, cancel_guard, &start};
-    assert(bc_modem_hang_up(&cancelling) == -2);
+    modemSession::BCModemSession cancelling = {slave, 0, 0, 0, 0, cancelGuard, &start};
+    assert(modemSession::hangUp(&cancelling) == -2);
     assert(clock_gettime(CLOCK_MONOTONIC, &end) == 0);
     assert((end.tv_sec - start.tv_sec) * 1000000000LL + end.tv_nsec - start.tv_nsec < 1000000000);
-    read_exact(master, bytes, 3);
+    readExact(master, bytes, 3);
     assert(memcmp(bytes, "+++", 3) == 0);
     struct pollfd descriptor = {master, POLLIN, 0};
     assert(poll(&descriptor, 1, 0) == 0); // Cancelled hangup must not emit ATH.
     close(slave);
     close(master);
-    response_limit(4, 0);
-    response_limit(5, -1);
+    responseLimit(4, 0);
+    responseLimit(5, -1);
     return 0;
 }

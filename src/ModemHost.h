@@ -1,7 +1,7 @@
 #ifndef BC_MODEM_HOST_H
 #define BC_MODEM_HOST_H
 
-#include "modem_session.h"
+#include "ModemSession.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -73,7 +73,7 @@ class ModemHost {
     std::optional<Job> takeNextJob(bool receive);
     Result execute(const Job &job);
 
-    BCModemSession session{};
+    modemSession::BCModemSession session{};
     std::atomic<bool> stopRequested{false};
     std::future<Result> worker;
     std::deque<Job> outgoingJobs;
