@@ -30,6 +30,7 @@ class IdleAnimator {
     bool enabled() const {
         return on;
     }
+
     void setEnabled(bool enabled, uint64_t now);
     // Any user input stops the clip and restarts the quiet period.
     void interrupt(uint64_t now);

@@ -3,6 +3,7 @@
 
 #include "Game.h"
 #include <optional>
+#include <string>
 #include <vector>
 
 /* Native session: committed positions, undo/replay history and pending presentation. */
@@ -18,6 +19,7 @@ struct GameSession {
     bool bookEligible = true;
     bool pendingSent = false;
     std::optional<size_t> importedEnding; // Ply count at the end of a finished imported game.
+    std::string recordedResult;
     std::optional<game::BCMove> pending;
     recoveredCore::Position animationBefore{};
     GameSession();

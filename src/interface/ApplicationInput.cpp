@@ -59,6 +59,10 @@ void Application::handleEvent(const SDL_Event &e) {
         handleTextKey(e.key.key, e.key.mod);
         return;
     }
+    if (e.type == SDL_EVENT_KEY_DOWN && lichess.lobbyOpen && !ui.alertId) {
+        lichessLobbyKey(e.key.key);
+        return;
+    }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         if (e.key.key == SDLK_ESCAPE) {
             closeMenu();
@@ -108,6 +112,14 @@ void Application::handleEvent(const SDL_Event &e) {
  * Native extension: releasing over a menu title keeps that menu open, so a
  * second click selects an item (press-drag-release still works). */
 void Application::handlePointerRelease(int x, int y) {
+    if (ui.textDialog.open && ui.textDialog.resourceId >= kTokenPrompt) {
+        lichessPromptRelease(x, y);
+        return;
+    }
+    if (lichess.lobbyOpen && !ui.alertId && !ui.textDialog.open) {
+        lichessLobbyRelease(x, y);
+        return;
+    }
     const auto *dialog = ui.textDialog.open ? findResourceDialog(ui.textDialog.resourceId,
                                                                  ResourceDialogKind::dialog)
                          : ui.alertId ? findResourceDialog(ui.alertId, ResourceDialogKind::alert)
@@ -145,9 +157,17 @@ void Application::handlePointerRelease(int x, int y) {
 /* Native side-by-side hit test; no original entry point. The cropped right view
  * maps back to flat-board content coordinates. */
 int Application::boardSquareAt(int x, int y) const {
+    // A rotated 2D board shows display square 63 - i where square i would be.
+    auto flatSquare = [&](int square) {
+        return square >= 0 && ui.rotateFlat && !ui.editing ? 63 - square : square;
+    };
     if (dualView() && x >= logicalWidth)
-        return presentation::hitSquare(x - logicalWidth + kFlatViewLeft, y - 20, true);
-    return presentation::hitSquare(x, y - 20, ui.flat);
+        return x >= flatViewOrigin() && x < flatViewOrigin() + kFlatViewWidth
+                   ? flatSquare(presentation::hitSquare(x - flatViewOrigin() + kFlatViewLeft,
+                                                        y - 20, true))
+                   : -1;
+    int square = presentation::hitSquare(x, y - 20, ui.flat);
+    return ui.flat ? flatSquare(square) : square;
 }
 
 /* Native side-by-side toggle; no original entry point. The perspective board
@@ -172,6 +192,14 @@ void Application::setBothBoards(bool on) {
 void Application::handlePointerPress(int x, int y) {
     if (ui.fileWaiting || modem.busy())
         return;
+    if (ui.textDialog.open && ui.textDialog.resourceId >= kTokenPrompt) {
+        lichessPromptPress(x, y);
+        return;
+    }
+    // Online: a click never waits for an animation; it finishes it and carries on.
+    if (lichess.inGame && !ui.alertId && !ui.textDialog.open &&
+        (animation.busy() || (gameState.session.pending && !gameState.session.promotionWalk)))
+        finishLichessAnimation();
     if (ui.textDialog.open) {
         const auto &dialog =
             *findResourceDialog(ui.textDialog.resourceId, ResourceDialogKind::dialog);
@@ -191,6 +219,10 @@ void Application::handlePointerPress(int x, int y) {
     if (ui.alertId) {
         auto *d = findResourceDialog(ui.alertId, ResourceDialogKind::alert);
         ui.dialogButton.press(*d, x, y);
+        return;
+    }
+    if (lichess.lobbyOpen) {
+        lichessLobbyPress(x, y);
         return;
     }
     if (animation.busy() || gameState.session.pending)
@@ -232,6 +264,8 @@ void Application::handlePointerPress(int x, int y) {
         handlePanelPress(x, y);
         return;
     }
+    if (y >= 20 + original_content_height)
+        return;
     int display = boardSquareAt(x, y);
     if (ui.editing) {
         if (auto error = ui.setup.click(x, y - 20,
@@ -239,8 +273,11 @@ void Application::handlePointerPress(int x, int y) {
             showAlert(error);
         return;
     }
+    if ((lichess.inGame && !lichessOwnTurn()) || gameState.session.endingAnnounced)
+        return;
     // READOPTI 0x5812 permits board input after history browsing, even on a Mac side.
-    if (playerForSide(gameState.settings, gameState.session.game.position.side) == 2 ||
+    if ((!lichess.inGame &&
+         playerForSide(gameState.settings, gameState.session.game.position.side) == 2) ||
         computer.busy() ||
         (gameState.session.computerRequested &&
          playerForSide(gameState.settings, gameState.session.game.position.side) == 1))
@@ -251,7 +288,30 @@ void Application::handlePointerPress(int x, int y) {
         return;
     unsigned previousSide = gameState.session.game.position.side;
     gameState.session.click(display);
-    if (gameState.session.game.position.side != previousSide)
+    if (gameState.session.game.position.side != previousSide && lichess.inGame) {
+        // The player's own online move follows the same animation policy, and is sent at
+        // once when it does not animate.
+        const game::BCMove move = *gameState.session.pending;
+        game::BCGame before{};
+        before.position = gameState.session.animationBefore;
+        bool capture =
+            before.position.board[move.to].piece ||
+            (before.position.board[move.from].piece == 6 && (move.from & 7) != (move.to & 7));
+        auto style =
+            chooseLichessAnimation(lichess.policy, lichess.speed, lichess.meta.clockInitial > 0,
+                                   lichessClock(lichess.color == "white"), capture);
+        if (style == LichessMoveAnimation::none) {
+            sendMove(move, previousSide);
+            gameState.session.pending.reset();
+        } else {
+            lichess.fastPending = style == LichessMoveAnimation::fast;
+        }
+        return;
+    }
+    if (gameState.session.game.position.side != previousSide) {
+        // Playing on after an online game makes it a local game again.
+        lichess.onlineSession = false;
         gameState.session.computerRequested =
             playerForSide(gameState.settings, gameState.session.game.position.side) == 1;
+    }
 }

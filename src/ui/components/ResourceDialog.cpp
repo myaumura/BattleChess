@@ -44,6 +44,7 @@ const OriginalDialog *findResourceDialog(int resourceId, ResourceDialogKind kind
             return &dialog;
     return nullptr;
 }
+
 // Native platform adapter (no direct original address): return the one-based enabled DITL item
 // under a content-coordinate click.
 int hitResourceDialog(const OriginalDialog &dialog, int x, int y) {
@@ -60,6 +61,7 @@ int hitResourceDialog(const OriginalDialog &dialog, int x, int y) {
     }
     return 0;
 }
+
 /* Native TrackControl adapter; no original entry point. A field/picture click
  * never captures a button, and an earlier press cannot carry into this one. */
 void ResourceDialogButton::press(const OriginalDialog &dialog, int x, int y) {
@@ -71,6 +73,7 @@ void ResourceDialogButton::press(const OriginalDialog &dialog, int x, int y) {
         pressedItem = item;
     }
 }
+
 /* Native ModalDialog adapter; no original entry point. Leaving and re-entering
  * is valid, but releasing over another item or a replacement dialog cancels. */
 int ResourceDialogButton::release(const OriginalDialog *activeDialog, int x, int y) {
@@ -81,6 +84,7 @@ int ResourceDialogButton::release(const OriginalDialog *activeDialog, int x, int
     cancel();
     return item;
 }
+
 /* Native lifetime/input boundary; no original entry point. Dialog replacement,
  * keyboard completion and focus loss invalidate a pending mouse press. */
 void ResourceDialogButton::cancel() {
@@ -103,6 +107,7 @@ namespace {
         }
         return result;
     }
+
     // Keep the original glyph-width scan and last-space wrapping decision.
     std::optional<size_t> wrappedLineLength(std::string_view text, float maxWidth) {
         size_t length = 0;
@@ -155,6 +160,7 @@ namespace {
         }
         return true;
     }
+
     bool drawAboutBitmap(SDL_Renderer *renderer, float originX, float originY) {
         for (int y = 0; y < 100; ++y)
             for (int x = 0; x < 188; ++x) {

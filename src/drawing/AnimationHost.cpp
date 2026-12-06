@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <cstring>
+
 namespace {
     // Native platform adapter (no direct original address): report an SDL operation failure to the
     // host.
@@ -84,6 +85,7 @@ AnimationHost::~AnimationHost() {
         SDL_DestroyTexture(t);
     SDL_DestroyAudioStream(audio);
 }
+
 // Native platform adapter (no direct original address): translate runtime clip requests into
 // generated catalog entries.
 animation::BCAnimClip AnimationHost::clip(void *, int group, int sequence) {
@@ -93,6 +95,7 @@ animation::BCAnimClip AnimationHost::clip(void *, int group, int sequence) {
     std::snprintf(name, sizeof name, "move_%02d", group);
     return lookupClip(name, sequence);
 }
+
 // Native platform adapter (no direct original address): expose recovered movement timing bytes to
 // the animation runtime.
 const uint8_t *AnimationHost::timing(void *, int displayType, int stepIndex) {
@@ -100,12 +103,14 @@ const uint8_t *AnimationHost::timing(void *, int displayType, int stepIndex) {
         throw std::runtime_error("Invalid movement timing");
     return animation_script_bytes + move_timing[(displayType - 1) * 24 + stepIndex].offset;
 }
+
 // Native platform adapter (no direct original address): select the standing frame for a board byte
 // and view mode.
 uint32_t AnimationHost::standing(void *, uint8_t displayByte, int flat) {
     int shape = (flat ? flat_shapes : perspective_shapes)[displayByte & 63] - 17;
     return lookupClip(flat ? "flat_pieces" : "standing", shape).first;
 }
+
 // Native platform adapter (no direct original address): check whether the current scene can
 // preserve its sprite state for a move.
 bool AnimationHost::displays(const recoveredCore::Position &position, bool flat) const {
@@ -118,6 +123,7 @@ bool AnimationHost::displays(const recoveredCore::Position &position, bool flat)
             return false;
     return true;
 }
+
 // Native platform adapter (no direct original address): initialize a move and split compound moves
 // for sequential playback.
 void AnimationHost::begin(const recoveredCore::Position &position, game::BCMove move, bool flat) {
@@ -140,6 +146,7 @@ void AnimationHost::begin(const recoveredCore::Position &position, game::BCMove 
     previousHostTicks = scene.previousTicks;
     pendingTicks = 0;
 }
+
 // Native platform adapter (no direct original address): bind extracted assets and sprite state to
 // the recovered animation graph.
 void AnimationHost::plan(bool preserve) {
@@ -238,15 +245,16 @@ void AnimationHost::tick(uint32_t ticks) {
         return;
     // Native speed control: retain HANDLEAL's original six-tick gate at 1x.
     uint64_t passes = 1;
-    if (!fast && speed > 1) {
-        pendingTicks += uint32_t(ticks - previousHostTicks) * speed;
+    const double rate = playbackSpeed();
+    if (!fast && rate > 1) {
+        pendingTicks += uint32_t(ticks - previousHostTicks) * rate;
         passes = uint64_t(pendingTicks / 6);
         pendingTicks -= passes * 6;
     }
     previousHostTicks = ticks;
     while (running && passes) {
         --passes;
-        int result = animation::step(&scene, fast || speed == 1 ? ticks : scene.previousTicks + 6);
+        int result = animation::step(&scene, fast || rate == 1 ? ticks : scene.previousTicks + 6);
         if (result < 0)
             throw std::runtime_error("Original animation runtime rejected data");
         if (result == 1) {
@@ -283,6 +291,7 @@ void AnimationHost::cancel() {
     SDL_DestroyAudioStream(audio);
     audio = nullptr;
 }
+
 // Native platform adapter (no direct original address): drive playback without delays for a bounded
 // recording or verification run.
 void AnimationHost::finishImmediately(const std::function<void()> &afterStep) {
@@ -302,6 +311,7 @@ void AnimationHost::finishImmediately(const std::function<void()> &afterStep) {
     if (running)
         throw std::runtime_error("Animation did not terminate");
 }
+
 // Native platform adapter (no direct original address): convert indexed frames to SDL textures,
 // applying the recovered fade masks before recoloring.
 SDL_Texture *AnimationHost::getTexture(unsigned frame, unsigned color) {
@@ -393,6 +403,16 @@ void AnimationHost::drawFrame(unsigned frame, bool white, int x, int y) {
     checkSDL(SDL_RenderTexture(renderer, texture, nullptr, &destination), "Idle frame");
 }
 
+int AnimationHost::mirrorFlatAxis(int value, bool vertical) {
+    const int *anchors = vertical ? flat_y : flat_x; // First row of flat_x: the columns.
+    int segment = 0;
+    while (segment < 6 && value > anchors[segment + 1])
+        ++segment;
+    double t = double(value - anchors[segment]) / (anchors[segment + 1] - anchors[segment]);
+    double mirrored = anchors[7 - segment] + t * (anchors[6 - segment] - anchors[7 - segment]);
+    return int(mirrored < 0 ? mirrored - 0.5 : mirrored + 0.5);
+}
+
 void AnimationHost::drawSprite(unsigned spriteIndex) {
     auto &sprite = scene.sprites[spriteIndex];
     auto frameData = animation_frames[sprite.frame];
@@ -402,7 +422,12 @@ void AnimationHost::drawSprite(unsigned spriteIndex) {
     auto *texture = getTexture(sprite.frame, sprite.color);
     bool temporaryTexture = fadingSprite >= 0;
     fadingSprite = savedFadingSprite;
-    SDL_FRect destination{float(sprite.x - frameData.hx), float(20 + sprite.y - frameData.hy),
+    int x = sprite.x, y = sprite.y;
+    if (mirrorFlat && scene.flat) {
+        x = mirrorFlatAxis(x, false);
+        y = mirrorFlatAxis(y, true);
+    }
+    SDL_FRect destination{float(x - frameData.hx), float(20 + y - frameData.hy),
                           float(frameData.width), float(frameData.height)};
     checkSDL(SDL_RenderTexture(renderer, texture, nullptr, &destination), "Animation sprite");
     if (temporaryTexture)
@@ -430,7 +455,7 @@ void AnimationHost::fade(void *context, unsigned sprite) {
     self.fadingSprite = -1;
     self.fadePhase = -1;
     // Fade playback already consumed its wall time; do not advance the graph again for it.
-    if (!self.fast && self.speed > 1)
+    if (!self.fast && self.playbackSpeed() > 1)
         self.previousHostTicks = uint32_t(SDL_GetTicks() * 60 / 1000);
 }
 
@@ -447,7 +472,7 @@ void AnimationHost::presentFadeFrame() {
     draw();
     checkSDL(SDL_RenderPresent(renderer), "Fade present");
     auto elapsed = SDL_GetTicks() - begin;
-    unsigned delay = unsigned(167 / speed);
+    unsigned delay = unsigned(167 / playbackSpeed());
     if (elapsed < delay)
         SDL_Delay(delay - Uint32(elapsed));
 }

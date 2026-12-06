@@ -195,7 +195,7 @@ std::string PGNExport::fenPosition(const game::BCGame &game) {
 std::string PGNExport::serialize(const std::vector<game::BCGame> &past, const game::BCGame &current,
                                  const Tags &tags) {
     const game::BCGame &start = past.empty() ? current : past.front();
-    std::string result = resultText(current);
+    std::string result = tags.result.empty() ? resultText(current) : tags.result;
     std::string pgn = tagLine("Event", tags.event) + tagLine("Site", tags.site) +
                       tagLine("Date", tags.date) + tagLine("Round", "-") +
                       tagLine("White", tags.white) + tagLine("Black", tags.black) +

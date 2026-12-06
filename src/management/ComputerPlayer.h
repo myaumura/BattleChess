@@ -21,6 +21,7 @@ class ComputerPlayer {
      * Search publishes its advanced state only after the worker is joined. */
     explicit ComputerPlayer(uint32_t &sharedRandomState) : randomState(sharedRandomState) {
     }
+
     /* Native lifetime guard; no original entry point. Finish the worker before
      * destroying the cancellation flag or any state it can still read. */
     ~ComputerPlayer();
@@ -43,6 +44,7 @@ class ComputerPlayer {
         ComputerResult result;
         uint32_t randomState;
     };
+
     std::future<WorkerResult> worker;
     std::atomic<int> request{0};
     uint32_t &randomState;

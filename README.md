@@ -75,9 +75,17 @@ Actions → Export PGN… (Command/Ctrl+E) writes the session's recorded moves. 
 
 Actions → Show Both Boards places the perspective and flat views beside the game record. Actions → Enter Full Screen toggles full screen, also available via F11. GIF export records the perspective board independently of the current view.
 
+Actions includes toggles for coordinates and captured pieces, plus manual or turn-based rotation of the flat board.
+
 Actions → Idle Animations opts into recovered bishop fidgets during quiet human turns. The native scheduler uses a separate random stream.
 
 Actions → Animation Speed opens a submenu with 1x (original timing), 1.25x, 1.5x, 1.75x, and 2x for movement, combat, and capture fades. Hover or click Animation Speed, then release over a speed to select it. The selected speed lasts for the current application session and is independent of the computer's thinking time.
+
+## Lichess
+
+The optional Lichess menu supports casual games, challenges, the Lichess AI, and game analysis. Choose **Connect…** to open the token page, create a token with the requested scopes, and paste it into BattleChess. macOS stores it in Keychain. On other platforms it lasts for the session, or you can set `BC_LICHESS_TOKEN`.
+
+The recovered engine and hints are disabled during online play. The Lichess menu shares the Modem menu slot and is available when no serial device is connected. Build with libcurl for online play. The headless tests use a local fake server and simulated Board API events.
 
 ## Layout
 

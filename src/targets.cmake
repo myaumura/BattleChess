@@ -16,6 +16,24 @@ target_link_libraries(pgn_export PUBLIC recovered_core)
 add_library(gif_writer STATIC src/util/GIFWriter.cpp)
 target_include_directories(gif_writer PUBLIC src)
 
+add_library(lichess_protocol STATIC
+    src/features/lichess/LichessProtocol.cpp
+    src/features/lichess/Json.cpp
+)
+target_link_libraries(lichess_protocol PUBLIC pgn_export)
+
+if(BC_LICHESS)
+    find_package(CURL QUIET)
+    if(CURL_FOUND)
+        find_package(Threads REQUIRED)
+        add_library(lichess_client STATIC src/features/lichess/LichessClient.cpp)
+        target_include_directories(lichess_client PUBLIC src)
+        target_link_libraries(lichess_client PRIVATE CURL::libcurl Threads::Threads)
+    else()
+        message(STATUS "libcurl not found: building without Lichess online play")
+    endif()
+endif()
+
 if(BC_BUILD_APP)
     add_library(sdl_platform STATIC src/system/SDLHelpers.cpp)
     target_include_directories(sdl_platform PUBLIC src)

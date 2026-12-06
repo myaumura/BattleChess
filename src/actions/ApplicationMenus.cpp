@@ -6,11 +6,33 @@
 /* Native MENU-resource lookup; no original address. Keep titles, actions
  * and shortcuts tied to the extracted menu inventory. */
 const OriginalMenu &Application::menuResource(int index) {
+    // Native Lichess menu; labels change with the connection (lichessMenuLabel).
+    if (index == kLichessMenu) {
+        static const std::vector<OriginalItem> items = {{"Connect...", 0},
+                                                        {"Forget Lichess Token", 0},
+                                                        {"Games...", 0},
+                                                        {"Analyse Game on Lichess", 0},
+                                                        {"-", 0},
+                                                        {"Play Lichess AI", 0},
+                                                        {"Challenge Player...", 0},
+                                                        {"Find Opponent", 0},
+                                                        {"Time", 0},
+                                                        {"Animations", 0},
+                                                        {"-", 0},
+                                                        {"Offer Draw", 0},
+                                                        {"Resign", 0},
+                                                        {"Leave Game", 0}};
+        static const OriginalMenu lichessMenu{0, "Lichess", items.data(), int(items.size())};
+        return lichessMenu;
+    }
     if (index == kActionsMenu) {
         static constexpr OriginalItem items[] = {
-            {"Export PGN...", 'E'}, {"Import PGN...", 'I'},  {"Export GIF...", 'G'},  {"-", 0},
-            {"Animation Speed", 0}, {"Show Both Boards", 0}, {"Enter Full Screen", 0},
-            {"Idle Animations", 0}};
+            {"Export PGN...", 'E'},   {"Import PGN...", 'I'},
+            {"Export GIF...", 'G'},   {"-", 0},
+            {"Animation Speed", 0},   {"Show Both Boards", 0},
+            {"Enter Full Screen", 0}, {"Idle Animations", 0},
+            {"Show Coordinates", 0},  {"Show Captured Pieces", 0},
+            {"Rotate 2D Board", 0},   {"Rotate for Player to Move", 0}};
         static constexpr OriginalMenu actions{0, "Actions", items, int(std::size(items))};
         return actions;
     }
@@ -23,14 +45,25 @@ const OriginalMenu &Application::menuResource(int index) {
 /* Native menu availability; no direct original entry point. Protect modal
  * transitions while allowing force/cancel commands during asynchronous search. */
 bool Application::menuItemEnabled(int m, int item) {
-    if (modem.busy() || ui.fileWaiting || ui.alertId || ui.textDialog.open || animation.busy() ||
-        gameState.session.pending || !gameState.session.promotion.empty())
+    if (modem.busy() || ui.fileWaiting || ui.alertId || ui.textDialog.open || lichess.lobbyOpen ||
+        animation.busy() || gameState.session.pending || !gameState.session.promotion.empty())
         return false;
     if (ui.editing)
         return m == 5 && item >= 0 && item < 3;
+    if (m == kLichessMenu)
+        return lichessMenuVisible() && lichessItemEnabled(item);
+    const bool boardAid = item == kCoordinatesItem || item == kCapturedItem ||
+                          (item == kRotateItem && !ui.autoRotate) || item == kAutoRotateItem;
+    // Keep engine assistance and commands that change the position off during online play.
+    if (lichess.inGame)
+        return (m == 0 && item == 6) || (m == 2 && (item == 0 || (item == 1 && !ui.bothBoards))) ||
+               (m == kActionsMenu &&
+                (item == kExportPgnItem || item == kAnimationSpeedItem || item == kBothBoardsItem ||
+                 item == kFullScreenItem || boardAid)) ||
+               (m == 4 && item == 0);
     if (m == kActionsMenu)
-        return item == kExportPgnItem || item == kImportPgnItem || item == kFullScreenItem ||
-               item == kIdleAnimationsItem ||
+        return boardAid || item == kExportPgnItem || item == kImportPgnItem ||
+               item == kFullScreenItem || item == kIdleAnimationsItem ||
                (!computer.busy() &&
                 (item == kExportGifItem || item == kAnimationSpeedItem || item == kBothBoardsItem));
     if (computer.busy())
@@ -103,7 +136,21 @@ void Application::performMenuAction(int m, int item) {
             toggleFullscreen();
         if (item == kIdleAnimationsItem)
             idle.setEnabled(!idle.enabled(), SDL_GetTicks());
+        if (item == kCoordinatesItem)
+            ui.showCoordinates = !ui.showCoordinates;
+        if (item == kRotateItem) {
+            ui.rotateFlat = !ui.rotateFlat;
+            gameState.session.selected = -1;
+        }
+        if (item == kAutoRotateItem)
+            ui.autoRotate = !ui.autoRotate;
+        if (item == kCapturedItem) {
+            ui.showCaptured = !ui.showCaptured;
+            applyLayout(true);
+        }
     }
+    if (m == kLichessMenu)
+        lichessMenuAction(item);
     if (m == 1 && item == 0) {
         if (computer.busy())
             computer.force();
@@ -193,6 +240,9 @@ void Application::performMenuAction(int m, int item) {
             else {
                 gameState.session.past.clear();
                 gameState.session.future.clear();
+                gameState.session.importedEnding.reset();
+                gameState.session.recordedResult.clear();
+                lichess.onlineSession = false;
                 gameState.session.bookEligible = false;
                 gameState.session.computerRequested =
                     playerForSide(gameState.settings, gameState.session.game.position.side) == 1;
@@ -207,11 +257,16 @@ void Application::performMenuAction(int m, int item) {
 }
 
 bool Application::menuVisible(int index) const {
-    return ui.editing ? index == 5 : index != 5 && (index != 6 || modem.connected());
+    if (ui.editing)
+        return index == 5;
+    if (index == kLichessMenu)
+        return lichessMenuVisible();
+    return index != 5 && (index != 6 || modem.connected());
 }
 
 int Application::menuHeadingX(int index) const {
-    return ui.menuX[index == kActionsMenu && !modem.connected() ? 6 : index];
+    return ui
+        .menuX[index == kActionsMenu && !modem.connected() && !lichessMenuVisible() ? 6 : index];
 }
 
 int Application::menuLeft(int index) const {

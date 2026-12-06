@@ -4,6 +4,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(BC_SANITIZE "Enable address/undefined-behavior sanitizers" OFF)
 option(BC_BUILD_APP "Build the SDL application with externally supplied game data" OFF)
+option(BC_LICHESS "Build Lichess online play when libcurl is available" ON)
 
 set(BC_DATA_DIR "" CACHE PATH "Prepared game data directory outside this repository")
 

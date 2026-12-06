@@ -53,7 +53,8 @@ namespace {
         while (i < text.size()) {
             char c = text[i];
             bool lineStart = i == 0 || text[i - 1] == '\n';
-            if (lineStart && c == '%') { // Escape line.
+            if (lineStart && c == '%') {
+                // Escape line.
                 i = text.find('\n', i);
                 i = i == std::string::npos ? text.size() : i;
                 continue;
@@ -154,7 +155,7 @@ namespace {
     }
 } // namespace
 
-static bool parseFen(const std::string &fen, game::BCGame &game, std::string &error) {
+bool parseFen(const std::string &fen, game::BCGame &game, std::string &error) {
     std::istringstream fields(fen);
     std::string placement, side = "w", castling = "-", enPassant = "-";
     fields >> placement >> side >> castling >> enPassant;
@@ -377,6 +378,8 @@ PgnImport importPgn(const std::string &text) {
     result.white = tagValue(tokens, "White");
     result.black = tagValue(tokens, "Black");
     result.result = tokens.result.empty() ? tagValue(tokens, "Result") : tokens.result;
+    if (!isResult(result.result))
+        result.result.clear();
     game::BCGame game = result.start;
     int ply = 0;
     for (const std::string &token : tokens.movetext) {

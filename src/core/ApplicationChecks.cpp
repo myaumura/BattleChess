@@ -1,4 +1,5 @@
 #include "core/ApplicationInternal.h"
+#include "features/lichess/LichessClient.h"
 #include "util/PGNImport.h"
 #include "Presentation.h"
 #include <algorithm>
@@ -11,7 +12,6 @@
 #include <stdexcept>
 
 namespace {
-
     constexpr unsigned kMaxAnimationTicks = 20000;
     constexpr Uint64 kComputerCheckTimeoutMs = 10000;
 
@@ -182,7 +182,6 @@ namespace {
         recoveredCore::insertPiece(&position, 6, 1, 0x43);
         exerciseMove(position, {0x53, 0x44, 1, 6, 0}, false);
     }
-
 } // namespace
 
 int checkAnimation(AnimationHost &animation, SDL_Renderer *rendererPtr,
@@ -286,6 +285,7 @@ void Application::checkSmoke() {
         checkBoardInteraction();
         checkBothBoards();
         checkMovePanel();
+        checkBoardAids();
         checkIdleAnimations();
         break;
     case 2:
@@ -414,8 +414,8 @@ void Application::checkBothBoards() {
     const int bothBoardsY = 26 + kBothBoardsItem * 18;
     handlePointerPress(bothBoardsX, bothBoardsY);
     handlePointerRelease(bothBoardsX, bothBoardsY);
-    const int dualWidth = logicalWidth + kFlatViewWidth;
-    const int dualHeight = 20 + original_content_height + kPanelHeight;
+    const int dualWidth = logicalWidth + kFlatViewWidth + fillWidth;
+    const int dualHeight = 20 + original_content_height + panelHeight();
     if (!ui.bothBoards || ui.flat || !dualView() || viewWidth() != dualWidth ||
         presentedWidth != dualWidth || dualWidth >= 2 * logicalWidth ||
         viewHeight() != dualHeight || presentedHeight != dualHeight)
@@ -436,7 +436,7 @@ void Application::checkBothBoards() {
     float windowX, windowY;
     require(SDL_RenderCoordinatesToWindow(rendererPtr, 0, 0, &windowX, &windowY),
             "Convert dual-view origin");
-    if (windowX <= 0 || windowY != 0)
+    if (windowX != 0 || windowY != 0)
         throw std::runtime_error("Both-boards menu bar is not at the top of the window");
     SDL_Rect viewport;
     require(SDL_GetRenderViewport(rendererPtr, &viewport) &&
@@ -459,7 +459,7 @@ void Application::checkBothBoards() {
                                    20 + (ys[row] + ys[row + 1]) / 2};
     };
     auto [fromX, fromY] = centre(false, 52, 0);
-    auto [toX, toY] = centre(true, 36, logicalWidth - kFlatViewLeft);
+    auto [toX, toY] = centre(true, 36, flatViewOrigin() - kFlatViewLeft);
     if (boardSquareAt(fromX, fromY) != 52 || boardSquareAt(toX, toY) != 36)
         throw std::runtime_error("Both-boards hit test failed");
     handlePointerPress(fromX, fromY);
@@ -485,7 +485,8 @@ void Application::checkBothBoards() {
     performMenuAction(kActionsMenu, kBothBoardsItem);
     applyLayout(false);
     if (ui.bothBoards || !ui.flat || viewWidth() != logicalWidth ||
-        presentedWidth != logicalWidth || presentedHeight != 20 + original_content_height)
+        presentedWidth != logicalWidth ||
+        presentedHeight != 20 + original_content_height + (ui.showCaptured ? kCapturedHeight : 0))
         throw std::runtime_error("Both-boards view did not restore the single board");
     // Leave the flat single view and a fresh game, as the following checks expect.
     animation.cancel();
@@ -569,6 +570,231 @@ void Application::checkMovePanel() {
 
     setBothBoards(false);
     applyLayout(false);
+    animation.cancel();
+    gameState.session = GameSession();
+}
+
+/* Captured pieces and coordinates: history-based capture list, layout and drawing. */
+void Application::checkBoardAids() {
+    auto fail = [](const std::string &what) { throw std::runtime_error("Board aids: " + what); };
+    auto load = [&](const std::string &text) {
+        PgnImport game = importPgn(text);
+        if (!game.error.empty())
+            fail("PGN " + game.error);
+        resetGame();
+        gameState.session.game = game.start;
+        for (const game::BCMove &move : game.moves)
+            if (!gameState.session.apply(move, false))
+                fail("move rejected");
+    };
+    auto shot = [&](const char *name) {
+        applyLayout(false);
+        render();
+        if (options.screenshotPath.empty())
+            return;
+        Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
+        require(bool(image), "Board aids screenshot");
+        auto path = options.screenshotPath.parent_path() / name;
+        require(SDL_SavePNG(image.get(), path.string().c_str()), "Board aids screenshot save");
+    };
+    const bool savedFlat = ui.flat;
+    if (!ui.showCoordinates || !ui.showCaptured)
+        fail("aids should be on by default");
+
+    // A pawn exchange, a queen trade and an additional White pawn lost on d2.
+    load("1. e4 d5 2. exd5 Qxd5 3. Nc3 Qxd2+ 4. Qxd2 Nf6 5. Qd8+ Kxd8 *");
+    auto captured = capturedPieces();
+    if (captured[0] != std::vector<uint8_t>{2, 6, 6} || captured[1] != std::vector<uint8_t>{2, 6})
+        fail("captured lists");
+    ui.flat = false;
+    shot("board-aids-3d.png");
+    ui.flat = true;
+    shot("board-aids-2d.png");
+
+    // En passant counts; promotion does not.
+    load("1. e4 a6 2. e5 d5 3. exd6 *");
+    captured = capturedPieces();
+    if (!captured[0].empty() || captured[1] != std::vector<uint8_t>{6})
+        fail("en passant capture");
+    load("[FEN \"k7/7P/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. h8=Q *");
+    captured = capturedPieces();
+    if (!captured[0].empty() || !captured[1].empty())
+        fail("promotion counted as a capture");
+
+    // Toggles: the strip changes the single view's height; coordinates only drawing.
+    const int withStrip = viewHeight();
+    performMenuAction(kActionsMenu, kCapturedItem);
+    applyLayout(false);
+    if (ui.showCaptured || viewHeight() != withStrip - kCapturedHeight ||
+        presentedHeight != viewHeight())
+        fail("captured strip toggle");
+    performMenuAction(kActionsMenu, kCapturedItem);
+    performMenuAction(kActionsMenu, kCoordinatesItem);
+    if (ui.showCoordinates)
+        fail("coordinates toggle");
+    render();
+    performMenuAction(kActionsMenu, kCoordinatesItem);
+    if (!ui.showCaptured || !ui.showCoordinates || viewHeight() != withStrip)
+        fail("aids restored");
+
+    // README screenshots: opening position in both views, and a pawn combat mid-fight.
+    if (!options.screenshotPath.empty()) {
+        resetGame();
+        ui.flat = false;
+        shot("readme-perspective.png");
+        ui.flat = true;
+        shot("readme-flat.png");
+        ui.flat = false;
+        load("1. e4 d5 *");
+        const PgnImport fight = importPgn("1. e4 d5 2. exd5 *");
+        if (!fight.error.empty() || fight.moves.size() != 3)
+            fail("combat move");
+        const auto capture = fight.moves.back();
+        recoveredCore::Position before = gameState.session.game.position;
+        gameState.session.apply(capture, false);
+        unsigned steps = 0;
+        animation.begin(before, capture, false);
+        while (animation.busy() && steps < 20000) {
+            animation.tick(animation.scene.previousTicks + 6);
+            ++steps;
+        }
+        for (int percent : {45, 60, 75}) {
+            animation.cancel();
+            animation.begin(before, capture, false);
+            for (unsigned step = 0; step < steps * unsigned(percent) / 100; ++step)
+                animation.tick(animation.scene.previousTicks + 6);
+            std::string name = "readme-combat-" + std::to_string(percent) + ".png";
+            shot(name.c_str());
+        }
+        animation.cancel();
+    }
+
+    // Rotated 2D board: Black's side at the bottom, for over-the-board play.
+    for (int k = 0; k < 8; ++k)
+        if (AnimationHost::mirrorFlatAxis(flat_x[k], false) != flat_x[7 - k] ||
+            AnimationHost::mirrorFlatAxis(flat_y[k], true) != flat_y[7 - k])
+            fail("flat mirror anchors");
+    resetGame();
+    ui.flat = true;
+    auto centre = [](int screenSquare) {
+        int row = screenSquare / 8, col = screenSquare % 8;
+        return std::pair<int, int>{(flat_hit_x[row * 9 + col] + flat_hit_x[row * 9 + col + 1]) / 2,
+                                   20 + (flat_hit_y[row] + flat_hit_y[row + 1]) / 2};
+    };
+    auto [topLeftX, topLeftY] = centre(0);
+    if (boardSquareAt(topLeftX, topLeftY) != 0)
+        fail("unrotated top-left is a8");
+    performMenuAction(kActionsMenu, kRotateItem);
+    if (!ui.rotateFlat || boardSquareAt(topLeftX, topLeftY) != 63)
+        fail("rotated top-left is h1");
+    // e2 (display 52) now sits at screen square 11.
+    auto [e2X, e2Y] = centre(63 - 52);
+    handlePointerPress(e2X, e2Y);
+    handlePointerRelease(e2X, e2Y);
+    if (gameState.session.selected != 0x14)
+        fail("click on the rotated board");
+    shot("board-rotated.png");
+    gameState.session.selected = -1;
+    {
+        // A move animating on the rotated board, caught halfway.
+        game::BCMove moves[game::kMoveCapacity];
+        size_t count = game::legalMoves(&gameState.session.game, moves);
+        game::BCMove knight{};
+        for (size_t i = 0; i < count; ++i)
+            if (moves[i].from == 0x06 && moves[i].to == 0x25)
+                knight = moves[i];
+        recoveredCore::Position before = gameState.session.game.position;
+        gameState.session.apply(knight, false);
+        animation.begin(before, knight, true);
+        for (int step = 0; step < 6; ++step)
+            animation.tick(animation.scene.previousTicks + 6);
+        shot("board-rotated-move.png");
+        animation.cancel();
+    }
+    performMenuAction(kActionsMenu, kRotateItem);
+    if (ui.rotateFlat || boardSquareAt(topLeftX, topLeftY) != 0)
+        fail("rotation off");
+
+    // Rotate for Player to Move: two humans see their own side, turn by turn.
+    const saveGame::BCSaveSettings savedPlayers = gameState.settings;
+    gameState.settings.whitePlayer = gameState.settings.blackPlayer = 0;
+    resetGame();
+    performMenuAction(kActionsMenu, kAutoRotateItem);
+    if (!ui.autoRotate || menuItemEnabled(kActionsMenu, kRotateItem))
+        fail("auto-rotate on, manual rotation disabled");
+    updateAutoRotate();
+    if (ui.rotateFlat)
+        fail("White to move faces White");
+    {
+        game::BCMove moves[game::kMoveCapacity];
+        game::legalMoves(&gameState.session.game, moves);
+        gameState.session.apply(moves[0], true); // Animation pending: no turn yet.
+        updateAutoRotate();
+        if (ui.rotateFlat)
+            fail("board turned during the move");
+        gameState.session.pending.reset();
+        updateAutoRotate();
+        if (!ui.rotateFlat)
+            fail("Black to move faces Black");
+        game::legalMoves(&gameState.session.game, moves);
+        gameState.session.apply(moves[0], false);
+        updateAutoRotate();
+        if (ui.rotateFlat)
+            fail("White to move again faces White");
+    }
+    // Against the Mac the board faces the human side.
+    gameState.settings.whitePlayer = 1;
+    gameState.settings.blackPlayer = 0;
+    updateAutoRotate();
+    if (!ui.rotateFlat)
+        fail("human Black against the Mac");
+    performMenuAction(kActionsMenu, kAutoRotateItem);
+    if (ui.autoRotate || !ui.rotateFlat || !menuItemEnabled(kActionsMenu, kRotateItem))
+        fail("auto-rotate off keeps the orientation");
+    gameState.settings = savedPlayers;
+    ui.rotateFlat = false;
+    resetGame();
+
+    // Both boards: the captured row closes the panel.
+    load("1. e4 d5 2. exd5 Qxd5 3. Nc3 Qxd2+ 4. Qxd2 Nf6 5. Qd8+ Kxd8 *");
+    setBothBoards(true);
+    if (viewHeight() != 20 + original_content_height + kPanelHeight + fillHeight + kCapturedHeight)
+        fail("panel height with captures");
+    shot("board-aids-both.png");
+
+    // A larger window (or full screen) is filled at the whole-pixel scale, not padded:
+    // the flat board is centred in the extra width, the move list gains rows.
+    {
+        const int baseWidth = viewWidth(), baseHeight = viewHeight();
+        const int rowsBefore = (panelTextHeight() - 16) / 18;
+        SDL_SetWindowSize(window, 2 * baseWidth + 100, 2 * baseHeight + 300);
+        SDL_SyncWindow(window);
+        applyLayout(false);
+        int outputWidth = 0, outputHeight = 0;
+        SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight);
+        if (outputWidth >= 2 * baseWidth + 100) {
+            if (fillWidth != outputWidth / 2 - baseWidth ||
+                fillHeight != outputHeight / 2 - baseHeight || presentedWidth != viewWidth() ||
+                presentedHeight != viewHeight() || (panelTextHeight() - 16) / 18 <= rowsBefore)
+                fail("extra space filled");
+            if (flatViewOrigin() != logicalWidth + fillWidth / 2)
+                fail("flat board centred in the extra width");
+            // The centre of e4 on the shifted flat board still selects e4.
+            int col = 4, row = 4;
+            int x = flatViewOrigin() - kFlatViewLeft +
+                    (flat_hit_x[row * 9 + col] + flat_hit_x[row * 9 + col + 1]) / 2;
+            int y = 20 + (flat_hit_y[row] + flat_hit_y[row + 1]) / 2;
+            if (boardSquareAt(x, y) != row * 8 + col || boardSquareAt(logicalWidth + 2, y) != -1)
+                fail("hit test on the centred flat board");
+            shot("both-boards-filled.png");
+        }
+        applyLayout(true);
+        SDL_SyncWindow(window);
+        applyLayout(false);
+    }
+    setBothBoards(false);
+    applyLayout(false);
+    ui.flat = savedFlat;
     animation.cancel();
     gameState.session = GameSession();
 }
@@ -676,6 +902,341 @@ void Application::checkIdleAnimations() {
     gameState.settings.whitePlayer = savedWhite;
     ui.flat = savedFlat;
     gameState.session = GameSession();
+}
+
+/* Lichess flow with injected server replies; requests are recorded, never sent. */
+void Application::checkLichess(const fs::path &directory) {
+    auto fail = [](const std::string &what) { throw std::runtime_error("Lichess: " + what); };
+    auto sent = [&](const std::string &request) {
+        return std::find(lichess.outbox.begin(), lichess.outbox.end(), request) !=
+               lichess.outbox.end();
+    };
+    auto sentPrefix = [&](const std::string &prefix) {
+        return std::any_of(lichess.outbox.begin(), lichess.outbox.end(),
+                           [&](const std::string &r) { return r.rfind(prefix, 0) == 0; });
+    };
+    auto reply = [&](const std::string &tag, int status, const std::string &body) {
+        LichessMessage message;
+        message.tag = tag;
+        message.status = status;
+        message.body = body;
+        handleLichessMessage(message);
+    };
+    auto line = [&](const std::string &stream, const std::string &body) {
+        LichessMessage message;
+        message.kind = LichessMessage::Kind::line;
+        message.tag = stream;
+        message.status = 200;
+        message.body = body;
+        handleLichessMessage(message);
+    };
+    auto state = [&](const std::string &moves, const std::string &extra = "") {
+        line("game", R"({"type":"gameState","moves":")" + moves +
+                         R"(","wtime":590000,"btime":600000,"winc":0,"binc":0,"status":"started")" +
+                         extra + "}");
+    };
+    auto shot = [&](const char *name) {
+        render();
+        if (options.screenshotPath.empty())
+            return;
+        Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
+        require(bool(image), "Lichess screenshot");
+        auto path = options.screenshotPath.parent_path() / name;
+        require(SDL_SavePNG(image.get(), path.string().c_str()), "Lichess screenshot save");
+    };
+    auto click = [&](int engineSquare) {
+        int display = presentation::engineToDisplay(engineSquare), row = display / 8,
+            col = display % 8;
+        int x = (perspective_hit_x[row * 9 + col] + perspective_hit_x[row * 9 + col + 1]) / 2;
+        int y = 20 + (perspective_hit_y[row] + perspective_hit_y[row + 1]) / 2;
+        handlePointerPress(x, y);
+        handlePointerRelease(x, y);
+    };
+
+    animation.cancel();
+    gameState.session = GameSession();
+    const saveGame::BCSaveSettings savedSettings = gameState.settings;
+    const bool savedFlat = ui.flat;
+    ui.flat = false;
+    gameState.settings.whitePlayer = 0;
+    gameState.settings.blackPlayer = 1;
+    gameState.settings.level = 2;
+    lichess.outbox.clear();
+
+    if (menuHeadingAt(ui.menuX[kLichessMenu] + 5, 6) != kLichessMenu)
+        fail("menu missing from the Modem slot");
+    if (menuItemEnabled(kLichessMenu, kLichessPlayAi) ||
+        menuItemEnabled(kLichessMenu, kLichessAnalyse))
+        fail("play and analyse enabled before connecting or moving");
+
+    // Connect: without a token the prompt opens together with the token page.
+    performMenuAction(kLichessMenu, kLichessConnect);
+    if (ui.textDialog.open) {
+        if (ui.textDialog.resourceId != kTokenPrompt ||
+            !sentPrefix("OPEN https://lichess.org/account/oauth/token/create"))
+            fail("token prompt");
+        ui.textDialog.replace("lip_Test-Token");    // '-' is not a token character...
+        ui.textDialog.replace("lip_TestToken_123"); // ...so only this lands.
+        if (ui.textDialog.text != "lip_TestToken_123")
+            fail("token characters");
+        shot("lichess-token-prompt.png");
+        acceptTextDialog();
+    }
+    if (!sent("GET /api/account") || !lichess.connecting)
+        fail("account request");
+    reply("account", 200, R"({"id":"tester","username":"Tester"})");
+    if (!lichess.connected || lichess.username != "Tester" ||
+        !sent("STREAM events GET /api/stream/event"))
+        fail("connection");
+
+    // Connecting lists running games in the lobby; nothing takes over the board.
+    if (!sent("GET /api/account/playing?nb=50"))
+        fail("running games requested");
+    reply(
+        "playing", 200,
+        R"({"nbMyTurn":1,"nowPlaying":[{"gameId":"old1","fullId":"old1xxxx","color":"black",)"
+        R"("fen":"","hasMoved":true,"isMyTurn":true,"lastMove":"e2e4","opponent":{"id":"f",)"
+        R"("username":"Friend","rating":1500},"perf":"correspondence","rated":false,"rating":1500,)"
+        R"("secondsLeft":86000,"source":"friend","speed":"correspondence","variant":{"key":"standard"}},)"
+        R"({"gameId":"web1","fullId":"web1xxxx","color":"white","fen":"","hasMoved":true,)"
+        R"("isMyTurn":false,"lastMove":"","opponent":{"id":"g","username":"Speedy"},"perf":"bullet",)"
+        R"("rated":true,"rating":1500,"secondsLeft":50,"source":"pool","speed":"bullet",)"
+        R"("variant":{"key":"standard"}}]})");
+    if (!lichess.lobbyOpen || lichess.inGame || lobbyRows().size() != 2 ||
+        lichess.games[1].boardPlayable)
+        fail("lobby on connect");
+    if (lobbyRowText(lobbyRows()[0]) != "Friend (1500) - correspondence - your move")
+        fail("lobby row text");
+    shot("lichess-lobby.png");
+    if (menuItemEnabled(0, 0))
+        fail("menus behind the lobby");
+    auto press = [&](int button) {
+        SDL_Rect r = lobbyButtonRect(button);
+        handlePointerPress(r.x + r.w / 2, r.y + r.h / 2);
+        handlePointerRelease(r.x + r.w / 2, r.y + r.h / 2);
+    };
+    // Keys move the selection; a bullet game can only be opened in the browser.
+    lichessLobbyKey(SDLK_DOWN);
+    if (std::string(lobbyButtonLabel(kLobbyOpen)) != "In Browser")
+        fail("bullet game marked for the browser");
+    lichessLobbyKey(SDLK_RETURN);
+    const std::string &opened = lichess.outbox.back();
+    if (opened.rfind("OPEN ", 0) != 0 || opened.compare(opened.size() - 5, 5, "/web1") != 0)
+        fail("bullet game opened in the browser");
+    lichessLobbyKey(SDLK_ESCAPE);
+    if (lichess.lobbyOpen)
+        fail("Escape closes the lobby");
+
+    // Games... reopens it; Open joins the selected game.
+    performMenuAction(kLichessMenu, kLichessGames);
+    if (!lichess.lobbyOpen)
+        fail("Games... opens the lobby");
+    lichess.lobbySelection = 0;
+    press(kLobbyOpen);
+    if (!lichess.inGame || lichess.color != "black" || lichess.lobbyOpen ||
+        !sent("STREAM game GET /api/board/game/stream/old1") || !ui.rotateFlat)
+        fail("open a game from the lobby (as Black, 2D board rotated)");
+
+    // Leave Game returns to a local board without resigning.
+    performMenuAction(kLichessMenu, kLichessLeave);
+    if (lichess.inGame || ui.alertId != 406 || sentPrefix("POST /api/board/game/old1/resign") ||
+        !sent("CLOSE game"))
+        fail("leave game");
+    dismissAlert(1);
+    if (!menuItemEnabled(0, 0))
+        fail("New Game after leaving");
+
+    // A game Lichess refuses to stream is left and marked for the browser.
+    lichessJoinGame("old1", "black", "Friend");
+    {
+        LichessMessage refused;
+        refused.kind = LichessMessage::Kind::closed;
+        refused.tag = "game";
+        refused.status = 400;
+        refused.body = R"({"error":"This game cannot be played with the Board API."})";
+        handleLichessMessage(refused);
+    }
+    if (lichess.inGame || ui.alertId != 406 || lichess.games[0].boardPlayable)
+        fail("refused game stream is left");
+    dismissAlert(1);
+    click(0x14); // e2: the board works again.
+    if (gameState.session.selected != 0x14)
+        fail("board locked after leaving an online game");
+    gameState.session = GameSession();
+
+    // Challenge a friend from the lobby, then withdraw it.
+    openLichessLobby();
+    press(kLobbyChallenge);
+    if (!ui.textDialog.open || ui.textDialog.resourceId != kUsernamePrompt)
+        fail("username prompt");
+    ui.textDialog.replace("friend_1");
+    acceptTextDialog();
+    if (!sent("STREAM challenge POST /api/challenge/friend_1 rated=false&clock.limit=600&"
+              "clock.increment=0&color=white&keepAliveStream=true") ||
+        !lichess.challenging || ui.alertId != 406)
+        fail("challenge sent");
+    dismissAlert(1);
+    if (std::string(lobbyButtonLabel(kLobbyChallenge)) != "Cancel Ch." ||
+        lobbyButtonEnabled(kLobbyPlayAi))
+        fail("pending challenge in the lobby");
+    press(kLobbyChallenge);
+    if (lichess.challenging || lichess.expectingGame || !sent("CLOSE challenge"))
+        fail("challenge withdrawn");
+    press(kLobbyClose);
+    if (lichess.lobbyOpen)
+        fail("Close button");
+
+    // Analysis upload for a local game.
+    game::BCMove moves[game::kMoveCapacity];
+    game::legalMoves(&gameState.session.game, moves);
+    gameState.session.apply(moves[0], false);
+    performMenuAction(kLichessMenu, kLichessAnalyse);
+    if (!sentPrefix("POST /api/import pgn="))
+        fail("analysis upload");
+    reply("import", 200, R"({"id":"imp1","url":"https://lichess.org/imp1"})");
+    if (!sent("OPEN https://lichess.org/imp1"))
+        fail("analysis page");
+    gameState.session = GameSession();
+
+    // Play the AI as White (Settings: Human White, Mac Black), level from the Level menu.
+    lichess.timeControl = 0;
+    performMenuAction(kLichessMenu, kLichessPlayAi);
+    if (!sent("POST /api/challenge/ai level=2&clock.limit=600&clock.increment=0&color=white"))
+        fail("AI challenge request");
+    line("events", R"({"type":"gameStart","game":{"gameId":"g1","fullId":"g1xxxx","color":"white",)"
+                   R"("opponent":{"id":null,"username":"AI","ai":2}}})");
+    if (!lichess.inGame || !sent("STREAM game GET /api/board/game/stream/g1"))
+        fail("game start");
+    line(
+        "game",
+        R"({"type":"gameFull","id":"g1","initialFen":"startpos","speed":"rapid",)"
+        R"("clock":{"initial":600000,"increment":0},"white":{"id":"tester","name":"Tester",)"
+        R"("rating":1500},"black":{"aiLevel":2},"state":{"type":"gameState",)"
+        R"("moves":"e2e4 e7e5","wtime":600000,"btime":600000,"winc":0,"binc":0,"status":"started"}})");
+    if (gameState.session.past.size() != 2 || animation.busy() || gameState.session.pending)
+        fail("gameFull sync without animation");
+
+    // Fair play: no engine moves, hints or local history commands.
+    if (menuItemEnabled(1, 0) || menuItemEnabled(1, 1) || menuItemEnabled(1, 3) ||
+        menuItemEnabled(0, 0) || menuItemEnabled(2, 6) ||
+        !menuItemEnabled(kActionsMenu, kExportPgnItem))
+        fail("menus during an online game");
+    gameState.session.computerRequested = true;
+    updateComputer();
+    if (computer.busy() || gameState.session.computerRequested)
+        fail("engine ran during an online game");
+
+    // Own move: sent at commit; Auto + rapid + quiet = fast animation.
+    click(0x06);
+    click(0x25);
+    if (gameState.session.past.size() != 3)
+        fail("own move");
+    syncAnimation();
+    if (!sent("POST /api/board/game/g1/move/g1f3") || !animation.busy() ||
+        animation.minimumSpeed != 2)
+        fail("own move sent and animated fast");
+
+    // The reply arrives mid-animation; the flat board already shows it.
+    state("e2e4 e7e5 g1f3 b8c6");
+    if (gameState.session.past.size() != 4 || !gameState.session.pending ||
+        std::memcmp(&flatViewPosition(), &gameState.session.game.position,
+                    sizeof(recoveredCore::Position)) != 0)
+        fail("opponent reply queued with the flat board up to date");
+    // A click finishes the animation and selects at once.
+    click(0x05);
+    if (animation.busy() || gameState.session.pending || gameState.session.selected != 0x05)
+        fail("click during animation");
+    gameState.session.selected = -1;
+
+    // Server echo of an own move does not animate; an opponent capture under Auto/rapid
+    // appears at once.
+    state("e2e4 e7e5 g1f3 b8c6 f1b5");
+    if (gameState.session.past.size() != 5 || gameState.session.pending)
+        fail("own move echo");
+    state("e2e4 e7e5 g1f3 b8c6 f1b5 c6d4");
+    finishLichessAnimation();
+    state("e2e4 e7e5 g1f3 b8c6 f1b5 c6d4 f3d4");
+    state("e2e4 e7e5 g1f3 b8c6 f1b5 c6d4 f3d4 e5d4");
+    if (gameState.session.past.size() != 8 || gameState.session.pending || animation.busy())
+        fail("opponent capture shown at once");
+    long long clock = lichessClock(true);
+    if (clock > 590000 || clock < 580000)
+        fail("white clock");
+    if (formatLichessClock(lichessClock(false)) != "10:00")
+        fail("black clock");
+    ui.menu = kLichessMenu;
+    shot("lichess-game.png");
+    ui.menu = -1;
+
+    // A jump of several moves (or a mismatch) rebuilds without animation.
+    state("e2e4 e7e5 g1f3 b8c6 f1b5 c6d4 f3d4 e5d4 e1g1 g8f6 d2d3");
+    if (gameState.session.past.size() != 11 || gameState.session.pending)
+        fail("multi-move resync");
+
+    // Draw offer from the opponent, accepted.
+    state("e2e4 e7e5 g1f3 b8c6 f1b5 c6d4 f3d4 e5d4 e1g1 g8f6 d2d3", R"(,"bdraw":true)");
+    if (ui.alertId != 402 || ui.confirmAction != kConfirmAcceptDraw)
+        fail("draw offer prompt");
+    dismissAlert(1);
+    if (!sent("POST /api/board/game/g1/draw/yes"))
+        fail("draw accepted");
+
+    // Resign through the menu.
+    performMenuAction(kLichessMenu, kLichessResign);
+    if (ui.alertId != 402 || ui.confirmAction != kConfirmResign)
+        fail("resign confirmation");
+    dismissAlert(1);
+    if (!sent("POST /api/board/game/g1/resign"))
+        fail("resign request");
+    line("game",
+         R"({"type":"gameState","moves":"e2e4 e7e5 g1f3 b8c6 f1b5 c6d4 f3d4 e5d4 e1g1 g8f6 d2d3",)"
+         R"("wtime":500000,"btime":600000,"winc":0,"binc":0,"status":"resign","winner":"black"})");
+    if (lichess.inGame || ui.alertId != 406 ||
+        ui.message != "Lichess AI level 2 wins by resignation." || !sent("CLOSE game"))
+        fail("game end");
+    dismissAlert(1);
+    if (gameState.session.past.size() != 11 || !menuItemEnabled(0, 0))
+        fail("finished game stays on the board");
+    const fs::path resultPath = directory / "lichess-result.pgn";
+    exportPgnFile(resultPath);
+    std::ifstream resultFile(resultPath);
+    std::string recorded((std::istreambuf_iterator<char>(resultFile)),
+                         std::istreambuf_iterator<char>{});
+    fs::remove(resultPath);
+    if (recorded.find("[Result \"0-1\"]") == std::string::npos ||
+        recorded.rfind(" 0-1\n") != recorded.size() - 5)
+        fail("PGN records the resignation result");
+    performMenuAction(kLichessMenu, kLichessAnalyse);
+    if (lichess.outbox.back().size() < 3 ||
+        lichess.outbox.back().compare(lichess.outbox.back().size() - 3, 3, "/g1") != 0)
+        fail("finished game opens on Lichess");
+
+    // An incoming challenge opens the lobby with it selected; Decline answers it.
+    line("events", R"({"type":"challenge","challenge":{"id":"ch1","direction":"in","rated":false,)"
+                   R"("speed":"rapid","color":"random","challenger":{"id":"x","name":"Opponent"},)"
+                   R"("timeControl":{"type":"clock","limit":600,"increment":0,"show":"10+0"}}})");
+    if (!lichess.lobbyOpen || !lobbyRows()[size_t(lichess.lobbySelection)].challenge ||
+        lobbyRowText(lobbyRows()[size_t(lichess.lobbySelection)]) !=
+            "Challenge from Opponent: 10+0 casual" ||
+        std::string(lobbyButtonLabel(kLobbyOpen)) != "Accept")
+        fail("incoming challenge in the lobby");
+    press(kLobbyDecline);
+    if (!sent("POST /api/challenge/ch1/decline reason=generic") || !lichess.challenges.empty())
+        fail("challenge declined");
+    press(kLobbyClose);
+
+    performMenuAction(kLichessMenu, kLichessConnect);
+    if (lichess.connected || !sent("CLOSE events"))
+        fail("disconnect");
+
+    animation.cancel();
+    animation.minimumSpeed = 1;
+    lichess = LichessState();
+    lichess.offline = true;
+    ui.rotateFlat = false;
+    gameState.session = GameSession();
+    gameState.settings = savedSettings;
+    ui.flat = savedFlat;
 }
 
 void Application::checkPgnImportAndGifExport(const fs::path &directory) {
@@ -928,6 +1489,7 @@ void Application::checkGameDialogs() {
     checkCheckmateReset();
     checkStalemateReset();
     checkPgnImportAndGifExport(temporary);
+    checkLichess(temporary);
     resetGame();
     performMenuAction(0, 4);
 }
@@ -1003,6 +1565,18 @@ void Application::checkCheckmateReset() {
     finishTurn();
     assert(ui.alertId == 406 && ui.message == "Check and mate.");
     dismissAlert(1);
+    // The finished game stays on the board: exportable, frozen, until New Game.
+    assert(!ui.alertId && gameState.session.mateAnimationDone &&
+           gameState.session.endingAnnounced && gameState.session.past.size() == 4 &&
+           gameState.session.game.position.board[0x37].piece == 2);
+    assert(menuItemEnabled(kActionsMenu, kExportPgnItem) &&
+           menuItemEnabled(kActionsMenu, kExportGifItem) && menuItemEnabled(1, 1));
+    gameState.session.click(presentation::engineToDisplay(0x14));
+    handlePointerPress(250, 200);
+    assert(gameState.session.past.size() == 4);
+    performMenuAction(0, 0);
+    assert(ui.alertId == 402);
+    dismissAlert(1);
     assert(!gameState.session.mateAnimationDone && !gameState.session.endingAnnounced &&
            gameState.session.past.empty() &&
            gameState.session.game.position.board[0x14].piece == 6);
@@ -1020,6 +1594,8 @@ void Application::checkStalemateReset() {
     finishTurn();
     assert(ui.alertId == 406 && ui.message == "Stalemate. How boring!");
     dismissAlert(1);
+    assert(!ui.alertId && gameState.session.endingAnnounced &&
+           gameState.session.game.position.board[0x51].piece == 2);
 }
 
 void Application::queueFocusLossEvents() {

@@ -14,6 +14,7 @@ struct PgnImport {
     std::string error; // Empty on success.
 };
 
+bool parseFen(const std::string &fen, game::BCGame &game, std::string &error);
 PgnImport importPgn(const std::string &text);
 
 #endif

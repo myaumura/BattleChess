@@ -27,6 +27,8 @@ if(BC_BUILD_APP)
         src/drawing/LaunchScreen.cpp
         src/ui/TextDialog.cpp
         src/actions/ApplicationRecord.cpp
+        src/features/lichess/ApplicationLichess.cpp
+        src/features/lichess/LichessToken.cpp
         "${BC_DATA_DIR}/assets.hpp"
     )
     target_include_directories(battlechess PRIVATE src)
@@ -37,12 +39,20 @@ if(BC_BUILD_APP)
         sdl_platform
         computer_player
         modem_host
+        lichess_protocol
         pgn_export
         gif_writer
         recovered_core
         presentation
         SDL3::SDL3
     )
+    if(TARGET lichess_client)
+        target_link_libraries(battlechess PRIVATE lichess_client)
+        target_compile_definitions(battlechess PRIVATE BC_HAVE_LICHESS=1)
+        if(APPLE)
+            target_link_libraries(battlechess PRIVATE "-framework Security" "-framework CoreFoundation")
+        endif()
+    endif()
     configure_file(resources/icon.png "${CMAKE_CURRENT_BINARY_DIR}/battlechess-icon.png" COPYONLY)
 endif()
 

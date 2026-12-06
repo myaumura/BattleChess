@@ -108,6 +108,7 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
     fileEvent = registerFileDialogEvent();
     require(SDL_SetRenderLogicalPresentation(rendererPtr, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED),
             "Use application canvas");
+    lichess.offline = options.smoke;
     applyLayout(false);
     if (options.both)
         setBothBoards(true);
@@ -149,12 +150,33 @@ void Application::requestQuit() {
 /* Native idle gate: wait for a quiet human turn on the perspective board. */
 bool Application::idleAllowed() const {
     const auto &session = gameState.session;
-    return !ui.flat && !ui.editing && !animation.busy() && !session.pending &&
+    return !ui.flat && !ui.editing && !lichess.inGame && !animation.busy() && !session.pending &&
            !session.promotionWalk && !session.mateAnimationDone && session.promotion.empty() &&
            ui.menu < 0 && !ui.alertId && !ui.textDialog.open && !ui.fileWaiting &&
            !computer.busy() && !modem.busy() &&
            playerForSide(gameState.settings, session.game.position.side) == 0 &&
            adjudication::adjudicate(session.game) == adjudication::Outcome::ongoing;
+}
+
+/* Native over-the-board rotation; no original entry point. The 2D board faces the
+ * player at the Mac: the side to move when both sides are human, the human side against
+ * the Mac, the player's colour on Lichess. It turns only between moves, never while a
+ * move animates, and not during board setup. */
+void Application::updateAutoRotate() {
+    if (!ui.autoRotate || ui.editing || animation.busy() || gameState.session.pending ||
+        gameState.session.promotionWalk)
+        return;
+    bool black;
+    if (lichess.inGame)
+        black = lichess.color == "black";
+    else if (gameState.settings.whitePlayer == 0 && gameState.settings.blackPlayer == 0)
+        black = gameState.session.game.position.side != 0;
+    else
+        black = gameState.settings.blackPlayer == 0 && gameState.settings.whitePlayer != 0;
+    if (ui.rotateFlat != black) {
+        ui.rotateFlat = black;
+        gameState.session.selected = -1;
+    }
 }
 
 void Application::updateIdle() {
@@ -188,6 +210,8 @@ int Application::run() {
         finishTurn();
         updateComputer();
         updateIdle();
+        updateLichess();
+        updateAutoRotate();
         if (options.smoke)
             checkSmoke();
         render();

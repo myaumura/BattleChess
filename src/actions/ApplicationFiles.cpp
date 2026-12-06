@@ -121,8 +121,9 @@ void Application::importPgnFile(const fs::path &path) {
     loaded.bookEligible = false;
     // A finished game stays on screen: no ending alert, whose OK would reset the board.
     auto outcome = adjudication::adjudicate(loaded.game);
-    const bool finishedRecord = !imported.result.empty() && imported.result != "*";
-    if (finishedRecord || outcome == adjudication::Outcome::checkmate ||
+    if (imported.result != "*")
+        loaded.recordedResult = imported.result;
+    if (!loaded.recordedResult.empty() || outcome == adjudication::Outcome::checkmate ||
         outcome == adjudication::Outcome::stalemate) {
         loaded.importedEnding = loaded.past.size();
         loaded.endingAnnounced = true;
@@ -148,6 +149,8 @@ void Application::exportPgnFile(fs::path path) {
     }
     tags.white = gameState.settings.whitePlayer < 3 ? players[gameState.settings.whitePlayer] : "?";
     tags.black = gameState.settings.blackPlayer < 3 ? players[gameState.settings.blackPlayer] : "?";
+    if (gameState.session.future.empty())
+        tags.result = gameState.session.recordedResult;
     std::string pgn = PGNExport::serialize(gameState.session.past, gameState.session.game, tags);
     fs::path temporary = path;
     temporary += ".tmp";

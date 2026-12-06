@@ -8,10 +8,62 @@
 #include "ui/UIState.h"
 #include "drawing/AnimationHost.h"
 #include "features/idle/IdleAnimator.h"
+#include "features/lichess/LichessProtocol.h"
 #include "management/ComputerPlayer.h"
 #include "management/ModemHost.h"
 #include "original.hpp"
+#include <array>
+#include <deque>
 #include <exception>
+#include <memory>
+
+class LichessClient;
+struct LichessMessage;
+
+/* Native Lichess session state (ApplicationLichess.cpp); no original counterpart.
+ * The SDL thread owns all of it; the client only moves bytes. */
+struct LichessState {
+#ifdef BC_HAVE_LICHESS
+    std::unique_ptr<LichessClient> client;
+#endif
+    bool offline = false;            // Smoke checks record requests instead of sending them.
+    std::vector<std::string> outbox; // Recorded requests in offline mode.
+    std::string token, username;
+    bool tokenFromPrompt = false, connecting = false, connected = false;
+    Uint64 reconnectEventsAt = 0, reconnectGameAt = 0;
+    // The current or last online game.
+    std::string gameId, color, opponent, speed;
+    bool inGame = false, onlineSession = false, seeking = false;
+    LichessGameFull meta;
+    LichessGameState state;
+    Uint64 stateAt = 0;
+    bool opponentOffersDraw = false, drawPrompted = false, opponentGone = false;
+    size_t timeControl = 0;
+    LichessAnimationPolicy policy = LichessAnimationPolicy::automatic;
+    bool fastPending = false; // The pending animation is an online Fast one.
+    // A game we asked for (AI, challenge, seek, accepted challenge) opens directly; games
+    // already running on the account are offered for resuming instead of taking over.
+    bool expectingGame = false, challenging = false;
+
+    // Games in progress on the account (GET /api/account/playing and the event stream).
+    struct LobbyGame {
+        std::string id, color, opponent, speed;
+        bool myTurn = false, boardPlayable = true;
+        long long secondsLeft = -1;
+    };
+
+    std::vector<LobbyGame> games;
+    // The lobby: a modal list of running games and incoming challenges.
+    bool lobbyOpen = false, lobbyOnConnect = false;
+    int lobbySelection = 0, lobbyPressed = -1, lobbyClickRow = -1;
+    Uint64 lobbyClickAt = 0;
+    std::string lobbyStatus;
+    std::deque<LichessChallenge> challenges;
+    std::string promptedChallenge;
+    LichessState();
+    ~LichessState();
+    LichessState &operator=(LichessState &&) noexcept;
+};
 
 struct ApplicationOptions {
     fs::path data, screenshotPath;
@@ -43,7 +95,9 @@ class Application {
     Cursor blockedCursor, thinkingCursor, checkedCursor;
     UIState ui;
     IdleAnimator idle;
+    LichessState lichess;
 
+    int fillWidth = 0, fillHeight = 0;
     int presentedWidth = 0, presentedHeight = 0;
     int presentedOutputWidth = 0, presentedOutputHeight = 0;
     bool drawingFrame = false;
@@ -51,7 +105,7 @@ class Application {
     static constexpr int kFlatViewMargin = 8;
     static constexpr int kFlatViewLeft = flat_hit_x[0] - kFlatViewMargin;
     static constexpr int kFlatViewWidth = flat_hit_x[8] + kFlatViewMargin - kFlatViewLeft;
-    static constexpr int kPanelHeight = 112;
+    static constexpr int kPanelHeight = 112, kCapturedHeight = 26;
     struct PanelToken {
         std::string text;
         int ply; // Move index, or -1 for a move number.
@@ -80,10 +134,35 @@ class Application {
     void requestQuit();
 
     // Menus
-    static constexpr int kActionsMenu = 7;
+    static constexpr int kActionsMenu = 7, kLichessMenu = 8;
     static constexpr int kExportPgnItem = 0, kImportPgnItem = 1, kExportGifItem = 2;
     static constexpr int kAnimationSpeedItem = 4, kBothBoardsItem = 5, kFullScreenItem = 6;
     static constexpr int kIdleAnimationsItem = 7;
+    static constexpr int kCoordinatesItem = 8, kCapturedItem = 9, kRotateItem = 10,
+                         kAutoRotateItem = 11;
+    // Native Lichess menu rows.
+    enum LichessItem {
+        kLichessConnect = 0,
+        kLichessForget,
+        kLichessGames,
+        kLichessAnalyse,
+        kLichessSeparator1,
+        kLichessPlayAi,
+        kLichessChallenge,
+        kLichessSeek,
+        kLichessTime,
+        kLichessAnimations,
+        kLichessSeparator2,
+        kLichessDraw,
+        kLichessResign,
+        kLichessLeave,
+        kLichessItemCount
+    };
+
+    // Native text prompts outside the original dialog resources.
+    static constexpr int kTokenPrompt = 900, kUsernamePrompt = 901;
+    // Native alert commands beyond the original ones.
+    static constexpr int kConfirmAcceptChallenge = 20, kConfirmAcceptDraw = 21, kConfirmResign = 22;
     static constexpr int kMenuWidth = 250;
     const OriginalMenu &menuResource(int index);
     bool menuVisible(int index) const;
@@ -128,6 +207,7 @@ class Application {
     void updateComputer();
     bool idleAllowed() const;
     void updateIdle();
+    void updateAutoRotate();
     void updateModem();
 
     // Board, menus and dialogs (ApplicationRender.cpp).
@@ -135,6 +215,7 @@ class Application {
     void render(bool saveScreenshot = true);
     bool dualView() const;
     int viewWidth() const;
+    int flatViewOrigin() const;
     void applyLayout(bool resizeWindow);
     const recoveredCore::Position &flatViewPosition() const;
     void renderBoard();
@@ -143,8 +224,79 @@ class Application {
     void renderDialogs();
     void captureScreenshot();
 
+    // Lichess online play (ApplicationLichess.cpp).
+    bool lichessAvailable() const;
+    bool lichessMenuVisible() const;
+    const char *lichessMenuLabel(int item) const;
+    bool lichessItemEnabled(int item) const;
+    void lichessMenuAction(int item);
+    void lichessRequest(const std::string &tag, const std::string &method, const std::string &path,
+                        const std::string &form = "");
+    void lichessOpenStream(const std::string &name, const std::string &method,
+                           const std::string &path, const std::string &form = "");
+    void lichessCloseStream(const std::string &name);
+    void lichessConnect(const std::string &token, bool fromPrompt);
+    void lichessDisconnect();
+    void lichessJoinGame(const std::string &id, const std::string &color,
+                         const std::string &opponent);
+    void lichessLeaveGame();
+
+    // Lobby (ApplicationLichess.cpp).
+    enum LobbyButton {
+        kLobbyOpen,
+        kLobbyDecline,
+        kLobbyTime,
+        kLobbyPlayAi,
+        kLobbyChallenge,
+        kLobbySeek,
+        kLobbyClose,
+        kLobbyButtonCount
+    };
+
+    struct LobbyRow {
+        bool challenge;
+        size_t index;
+    };
+
+    std::vector<LobbyRow> lobbyRows() const;
+    std::string lobbyRowText(const LobbyRow &row) const;
+    SDL_Rect lobbyBox() const;
+    SDL_Rect lobbyButtonRect(int button) const;
+    const char *lobbyButtonLabel(int button) const;
+    bool lobbyButtonEnabled(int button) const;
+    void openLichessLobby();
+    void renderLichessLobby();
+    void lichessLobbyPress(int x, int y);
+    void lichessLobbyRelease(int x, int y);
+    void lichessLobbyKey(SDL_Keycode key);
+    void lichessLobbyAction(int button);
+    void lichessAnalyse();
+    void lichessStartGame(const std::string &kind, const std::string &username = "");
+    void lichessDismissAlert(int command, int item);
+    void updateLichess();
+    void handleLichessMessage(const LichessMessage &message);
+    void handleLichessEvent(const Json &event);
+    void handleLichessGameLine(const Json &event);
+    void syncLichessGame(bool full);
+    void finishLichessAnimation();
+    bool lichessOwnTurn() const;
+    long long lichessClock(bool white) const;
+    std::string lichessColorPreference() const;
+    void renderLichessClocks();
+    void openLichessPrompt(int kind);
+    void renderLichessPrompt();
+    bool lichessPromptPress(int x, int y);
+    void lichessPromptRelease(int x, int y);
+    void acceptLichessPrompt();
+
     // Information panel and full screen (ApplicationPanel.cpp).
     int viewHeight() const;
+    int panelHeight() const;
+    int panelTextHeight() const;
+    std::array<std::vector<uint8_t>, 2> capturedPieces() const;
+    void renderCaptured(int top, int width);
+    void renderBelowBoard();
+    void renderCoordinates(bool viewFlat, bool rotated);
     const std::vector<std::string> &panelMoves();
     std::vector<PanelToken> panelTokens();
     void renderPanel();
@@ -158,6 +310,8 @@ class Application {
     void checkBothBoards();
     void checkMovePanel();
     void checkIdleAnimations();
+    void checkBoardAids();
+    void checkLichess(const fs::path &directory);
     void checkPgnImportAndGifExport(const fs::path &directory);
     void checkModemLocalMove();
     void checkModemRemoteMove();

@@ -42,6 +42,16 @@ add_executable(modem_protocol_test tests/management/ModemProtocolTest.cpp)
 target_link_libraries(modem_protocol_test PRIVATE recovered_core)
 add_test(NAME modem_protocol_recovery COMMAND modem_protocol_test)
 
+add_executable(lichess_protocol_check tests/management/LichessProtocolCheck.cpp)
+target_link_libraries(lichess_protocol_check PRIVATE lichess_protocol)
+add_test(NAME lichess_protocol COMMAND lichess_protocol_check)
+
+if(TARGET lichess_client)
+    add_executable(lichess_client_check tests/management/LichessClientCheck.cpp)
+    target_link_libraries(lichess_client_check PRIVATE lichess_client)
+    add_test(NAME lichess_client COMMAND lichess_client_check)
+endif()
+
 add_executable(hint_outline_check tests/drawing/hint_outline_check.cpp)
 target_link_libraries(hint_outline_check PRIVATE board_ui)
 add_test(NAME hint_outline_recovery COMMAND hint_outline_check)

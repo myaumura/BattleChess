@@ -62,7 +62,7 @@ int Application::exportGifFile(fs::path path) {
         } restore{rendererPtr, SDL_GetRenderTarget(rendererPtr)};
         require(SDL_SetRenderTarget(rendererPtr, backdrop.get()), "GIF backdrop");
         renderBoard();
-        renderPanel();
+        renderBelowBoard();
         renderMenus();
         require(SDL_SetRenderTarget(rendererPtr, target.get()), "GIF target");
 

@@ -14,6 +14,7 @@ class PGNExport {
         std::string date = "????.??.??";
         std::string white = "?";
         std::string black = "?";
+        std::string result; // Explicit recorded outcome, if available.
     };
 
     /* past holds the game before each committed move, oldest first; current is the

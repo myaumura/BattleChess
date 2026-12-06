@@ -14,6 +14,8 @@ struct UIState {
     // The perspective view hosts the animations while both boards are shown.
     bool bothBoards = false;
     bool flatBeforeBoth = false;
+    bool rotateFlat = false, autoRotate = false;
+    bool showCoordinates = true, showCaptured = true;
 
     int menu = -1;
     int menuItem = -1;
@@ -21,8 +23,8 @@ struct UIState {
     // Native extension: a menu released over its title stays open for click-to-select.
     bool menuSticky = false;
     const int menuIds[7] = {401, 402, 403, 404, 400, 405, 406};
-    const int menuX[8] = {30, 80, 130, 220, 8, 30, 275, 340};
-    const int menuWidth[8] = {45, 45, 80, 45, 18, 160, 60, 65};
+    const int menuX[9] = {30, 80, 130, 220, 8, 30, 275, 340, 275};
+    const int menuWidth[9] = {45, 45, 80, 45, 18, 160, 60, 65, 60};
 
     float mouseX = 0;
     float mouseY = 0;

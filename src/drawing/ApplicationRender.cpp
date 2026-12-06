@@ -10,9 +10,11 @@
 
 /* Original: DRAWSQUA, file offset 0xb62e. Outline the selected board square
  * using the original perspective/flat polygon and doubled edge path. */
-static void drawSelection(SDL_Renderer *renderer, int square, bool flat, unsigned pen = 0) {
-    int displaySquare = presentation::engineToDisplay(square), row = displaySquare / 8,
-        column = displaySquare % 8;
+static void drawSelection(SDL_Renderer *renderer, int square, bool flat, unsigned pen = 0,
+                          bool rotated = false) {
+    int displaySquare = rotated ? 63 - presentation::engineToDisplay(square)
+                                : presentation::engineToDisplay(square),
+        row = displaySquare / 8, column = displaySquare % 8;
     const int *xCoordinates = flat ? flat_hit_x : perspective_hit_x;
     const int *yCoordinates = flat ? flat_hit_y : perspective_hit_y;
     int topLeftX = xCoordinates[row * 9 + column] - 1,
@@ -62,7 +64,11 @@ bool Application::dualView() const {
 }
 
 int Application::viewWidth() const {
-    return dualView() ? logicalWidth + kFlatViewWidth : logicalWidth;
+    return dualView() ? logicalWidth + kFlatViewWidth + fillWidth : logicalWidth;
+}
+
+int Application::flatViewOrigin() const {
+    return logicalWidth + fillWidth / 2;
 }
 
 /* Native presentation adapter; no original entry point. Widen the logical canvas for
@@ -70,22 +76,29 @@ int Application::viewWidth() const {
  * Whole-pixel scaling keeps the 1-bit artwork crisp. The dual canvas is anchored
  * to the top so its menu stays there even when there is spare vertical space. */
 void Application::applyLayout(bool resizeWindow) {
-    const int width = viewWidth(), height = viewHeight();
+    fillWidth = fillHeight = 0;
+    const int baseWidth = viewWidth(), baseHeight = viewHeight();
     if (resizeWindow && !fullscreen()) {
         double scale = 2;
         SDL_Rect usable;
         if (SDL_DisplayID display = SDL_GetDisplayForWindow(window);
             display && SDL_GetDisplayUsableBounds(display, &usable))
-            scale = std::min({scale, double(usable.w) / width, double(usable.h) / height});
+            scale = std::min({scale, double(usable.w) / baseWidth, double(usable.h) / baseHeight});
         if (scale >= 1)
             scale = std::floor(scale);
-        SDL_SetWindowSize(window, int(width * scale), int(height * scale));
+        SDL_SetWindowSize(window, int(baseWidth * scale), int(baseHeight * scale));
     }
 
     int outputWidth, outputHeight;
     require(SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight), "Output size");
     if (outputWidth <= 0 || outputHeight <= 0)
         return;
+    if (dualView() && !resizeWindow && outputWidth >= baseWidth && outputHeight >= baseHeight) {
+        const int scale = std::min(outputWidth / baseWidth, outputHeight / baseHeight);
+        fillWidth = outputWidth / scale - baseWidth;
+        fillHeight = outputHeight / scale - baseHeight;
+    }
+    const int width = viewWidth(), height = viewHeight();
     if (width == presentedWidth && height == presentedHeight &&
         outputWidth == presentedOutputWidth && outputHeight == presentedOutputHeight)
         return;
@@ -107,6 +120,9 @@ void Application::applyLayout(bool resizeWindow) {
 /* While a move animates on the perspective board, keep the flat view on the
  * pre-move position so both boards agree; afterwards show the committed position. */
 const recoveredCore::Position &Application::flatViewPosition() const {
+    // Online the flat board shows the committed position while the 3D view animates.
+    if (lichess.inGame && !gameState.session.promotionWalk)
+        return gameState.session.game.position;
     if (animation.busy() || gameState.session.pending || gameState.session.promotionWalk)
         return gameState.session.animationBefore;
     return gameState.session.game.position;
@@ -126,8 +142,8 @@ void Application::renderBoard() {
     SDL_Rect canvas;
     const bool hasViewport = SDL_RenderViewportSet(rendererPtr);
     require(SDL_GetRenderViewport(rendererPtr, &canvas), "Canvas viewport");
-    SDL_Rect port{canvas.x + logicalWidth - kFlatViewLeft, canvas.y, kFlatViewLeft + kFlatViewWidth,
-                  height};
+    SDL_Rect port{canvas.x + flatViewOrigin() - kFlatViewLeft, canvas.y,
+                  kFlatViewLeft + kFlatViewWidth, height};
     SDL_Rect clip{kFlatViewLeft, 0, kFlatViewWidth, height};
     require(SDL_SetRenderViewport(rendererPtr, &port), "Flat view");
     require(SDL_SetRenderClipRect(rendererPtr, &clip), "Flat view clip");
@@ -137,13 +153,14 @@ void Application::renderBoard() {
 }
 
 void Application::renderBoardView(bool viewFlat, bool primary) {
+    const bool rotated = viewFlat && ui.rotateFlat && !ui.editing;
     SDL_FRect src{0, 0, 512, 330}, dst{0, 20, 512, 330};
     require(SDL_RenderTexture(rendererPtr,
                               viewFlat ? textures.flatBoard.get() : textures.perspective.get(),
                               &src, &dst),
             "Board");
     if (gameState.session.selected >= 0)
-        drawSelection(rendererPtr, gameState.session.selected, viewFlat);
+        drawSelection(rendererPtr, gameState.session.selected, viewFlat, 0, rotated);
     /* Original PRINTHIN (0x66d0): source-first, twenty two-tick phases;
      * destination retains the previous pen until its next scheduled draw. */
     if (gameState.hint) {
@@ -152,9 +169,9 @@ void Application::renderBoardView(bool viewFlat, bool primary) {
         if (!pens.from)
             gameState.hint.reset();
         else {
-            drawSelection(rendererPtr, gameState.hint->from, viewFlat, pens.from);
+            drawSelection(rendererPtr, gameState.hint->from, viewFlat, pens.from, rotated);
             if (pens.to)
-                drawSelection(rendererPtr, gameState.hint->to, viewFlat, pens.to);
+                drawSelection(rendererPtr, gameState.hint->to, viewFlat, pens.to, rotated);
         }
     }
     bool originalScene = primary && (animation.busy() || gameState.session.promotionWalk ||
@@ -164,6 +181,7 @@ void Application::renderBoardView(bool viewFlat, bool primary) {
     auto idleFrame = primary && !viewFlat && !ui.editing && !animation.busy() ? idle.current()
                                                                             : std::nullopt;
     if (originalScene) {
+        animation.mirrorFlat = rotated;
         if (idleFrame)
             animation.draw(false, idleFrame->square, idleFrame->frame);
         else
@@ -179,20 +197,22 @@ void Application::renderBoardView(bool viewFlat, bool primary) {
         for (int row = 0; row < 8; ++row)
             for (int col = 7; col >= 0; --col) {
                 int i = row * 8 + col;
-                if (!display[i])
+                const int source = rotated ? 63 - i : i;
+                if (!display[source])
                     continue;
                 if (idleFrame && idleFrame->square == i) {
                     animation.drawFrame(idleFrame->frame, idleFrame->white, perspective_x[i],
                                         perspective_y[row]);
                     continue;
                 }
-                int shape = (viewFlat ? flat_shapes : perspective_shapes)[display[i] & 63] - 17;
+                int shape =
+                    (viewFlat ? flat_shapes : perspective_shapes)[display[source] & 63] - 17;
                 int count =
                     viewFlat ? int(std::size(flat_piece_shapes)) : int(std::size(standing_shapes));
                 if (shape < 0 || shape >= count)
                     throw std::runtime_error("Invalid original shape selector");
                 auto s = (viewFlat ? flat_piece_shapes : standing_shapes)[shape];
-                int side = shown.board[presentation::displayToEngine(i)].side;
+                int side = shown.board[presentation::displayToEngine(source)].side;
                 auto &pieces = viewFlat ? textures.flatPieces : textures.standing;
                 auto &t = pieces[side * count + shape];
                 drawTexture(rendererPtr, t.get(), (viewFlat ? flat_x : perspective_x)[i] - s.hx,
@@ -222,6 +242,54 @@ void Application::renderBoardView(bool viewFlat, bool primary) {
         drawTexture(rendererPtr, textures.flatPieces[ui.setup.heldSide * 6 + shape].get(),
                     ui.mouseX - g.hx, ui.mouseY - g.hy, g.width, g.height);
     }
+    if (ui.showCoordinates && !ui.editing)
+        renderCoordinates(viewFlat, rotated);
+}
+
+/* Native board coordinates; no original entry point. Small white tags keep the letters
+ * readable on dithered squares. The board is drawn from White's side, so the top row is
+ * rank 8 and the left column the a-file. The 2D board labels the inside corners of its
+ * edge squares; the 3D board puts ranks on the floor to the left and files in the
+ * near corners of the first rank (the far edge is hidden behind the back-rank pieces).
+ * Tags stay inside the 320-point content area. */
+void Application::renderCoordinates(bool viewFlat, bool rotated) {
+    const int height = chicago_available ? chicago_ascent + chicago_descent : 8;
+    const int lowest = 20 + original_content_height - height - 1;
+    auto tag = [&](int x, int y, char character) {
+        y = std::min(y, lowest);
+        const char text[2] = {character, 0};
+        int width = systemTextWidth(text);
+        setGrayscale(rendererPtr, 255);
+        drawRectangle(rendererPtr, x - 1, y, width + 2, height);
+        setGrayscale(rendererPtr, 0);
+        drawSystemText(rendererPtr, x, y, text);
+        return width;
+    };
+    auto width = [](char character) {
+        const char text[2] = {character, 0};
+        return systemTextWidth(text);
+    };
+    if (viewFlat) {
+        for (int column = 0; column < 8; ++column) {
+            char file = char(rotated ? 'h' - column : 'a' + column);
+            tag(flat_hit_x[7 * 9 + column + 1] - width(file) - 2, 20 + flat_hit_y[8] - height - 1,
+                file);
+        }
+        for (int row = 0; row < 8; ++row)
+            tag(flat_hit_x[row * 9] + 2, 20 + flat_hit_y[row] + 1,
+                char(rotated ? '1' + row : '8' - row));
+        return;
+    }
+    for (int row = 0; row < 8; ++row) {
+        char rank = char('8' - row);
+        // Beside the row's upper-left corner; the near rows widen towards the screen edge.
+        int middle = 20 + (perspective_hit_y[row] + perspective_hit_y[row + 1]) / 2;
+        tag(std::max(2, perspective_hit_x[row * 9] - width(rank) - 5), middle - height / 2, rank);
+    }
+    for (int column = 0; column < 8; ++column) {
+        char file = char('a' + column);
+        tag(perspective_hit_x[8 * 9 + column + 1] - width(file) - 6, lowest, file);
+    }
 }
 
 void Application::renderMenus() {
@@ -240,6 +308,7 @@ void Application::renderMenus() {
             setGrayscale(rendererPtr, i == ui.menu ? 255 : 0);
             drawSystemText(rendererPtr, heading, chicago_available ? 1 : 6, menuResource(i).title);
         }
+    renderLichessClocks();
     if (ui.menu >= 0) {
         const auto &m = menuResource(ui.menu);
         const int left = menuLeft(ui.menu);
@@ -263,6 +332,8 @@ void Application::renderMenus() {
                 label = animation.soundEnabled ? "Turn Sound Off" : "Turn Sound On";
             if (ui.menu == 2 && i == 1)
                 label = ui.flat ? "Switch to 3D Board" : "Switch to 2D Board";
+            if (ui.menu == kLichessMenu)
+                label = lichessMenuLabel(i);
             if (ui.menu == kActionsMenu && i == kFullScreenItem)
                 label = fullscreen() ? "Exit Full Screen" : "Enter Full Screen";
             if ((ui.menu == 2 && (i == 2 + gameState.settings.whitePlayer ||
@@ -270,6 +341,10 @@ void Application::renderMenus() {
                 (ui.menu == 3 && i == gameState.settings.level) ||
                 (ui.menu == 6 && i == 2 && gameState.autoAnswer) ||
                 (ui.menu == kActionsMenu && i == kBothBoardsItem && ui.bothBoards) ||
+                (ui.menu == kActionsMenu && i == kRotateItem && ui.rotateFlat) ||
+                (ui.menu == kActionsMenu && i == kAutoRotateItem && ui.autoRotate) ||
+                (ui.menu == kActionsMenu && i == kCoordinatesItem && ui.showCoordinates) ||
+                (ui.menu == kActionsMenu && i == kCapturedItem && ui.showCaptured) ||
                 (ui.menu == kActionsMenu && i == kIdleAnimationsItem && idle.enabled()))
                 drawSystemText(rendererPtr, left + 4, (chicago_available ? 22 : 26) + i * 18, "+");
             drawSystemText(rendererPtr, left + 16, (chicago_available ? 22 : 26) + i * 18, label);
@@ -323,7 +398,11 @@ void Application::renderDialogs() {
                                    promotionPicture, &textures.promote),
                 "Promotion dialog");
     }
-    if (ui.textDialog.open) {
+    if (lichess.lobbyOpen)
+        renderLichessLobby();
+    if (ui.textDialog.open && ui.textDialog.resourceId >= kTokenPrompt) {
+        renderLichessPrompt();
+    } else if (ui.textDialog.open) {
         const auto &dialog =
             *findResourceDialog(ui.textDialog.resourceId, ResourceDialogKind::dialog);
         require(drawResourceDialog(rendererPtr, dialog), "Time dialog");
@@ -399,7 +478,7 @@ void Application::render(bool saveScreenshot) {
         require(SDL_SetCursor(cursor), "Set cursor");
     applyLayout(false);
     renderBoard();
-    renderPanel();
+    renderBelowBoard();
     renderMenus();
     renderDialogs();
     if (saveScreenshot)
