@@ -1,4 +1,4 @@
-#include "SetupUI.h"
+#include "features/board/SetupUI.h"
 #include <cassert>
 
 namespace {

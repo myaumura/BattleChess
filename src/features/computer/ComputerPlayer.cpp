@@ -1,4 +1,4 @@
-#include "ComputerPlayer.h"
+#include "features/computer/ComputerPlayer.h"
 #include "Book.h"
 #include "original.hpp"
 #include <chrono>

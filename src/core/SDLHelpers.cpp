@@ -1,5 +1,5 @@
-#include "SDLHelpers.h"
-#include "MacBitmapFont.h"
+#include "core/SDLHelpers.h"
+#include "core/MacBitmapFont.h"
 #include "Presentation.h"
 #include <array>
 #include <fstream>

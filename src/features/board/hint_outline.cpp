@@ -1,4 +1,4 @@
-#include "hint_outline.h"
+#include "features/board/hint_outline.h"
 
 /* Original PRINTHIN, file offset 0x66d0; DELAYB 0x7684 / TickCount 0x86b8.
  * Purpose: Twenty source-first phases, two ticks each; the destination retains

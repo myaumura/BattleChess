@@ -1,4 +1,4 @@
-#include "ComputerPlayer.h"
+#include "features/computer/ComputerPlayer.h"
 #include <cassert>
 #include <chrono>
 #include <cstring>

@@ -1,4 +1,4 @@
-#include "ApplicationInternal.h"
+#include "core/ApplicationInternal.h"
 #include "Presentation.h"
 #include <cassert>
 #include <cstdlib>

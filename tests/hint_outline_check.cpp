@@ -1,4 +1,4 @@
-#include "hint_outline.h"
+#include "features/board/hint_outline.h"
 #include <cassert>
 
 /* Native check: independent monochrome rows and PRINTHIN timing boundaries. */

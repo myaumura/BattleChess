@@ -25,7 +25,7 @@ Preserve original offsets, recovered labels and provenance comments. Keep native
 | C++ constants (`constexpr` and namespace-scope `const`) | kCamelCase | `kMaxBoardPieces`, `kItemTypeMask` |
 | Named namespaces and namespace aliases | lowerCamelCase | `fs`; `resourceDialog` if introduced |
 
-Selected declarations from [ResourceDialog.h](../src/ResourceDialog.h) and [SetupUI.h](../src/SetupUI.h):
+Selected declarations from [ResourceDialog.h](../src/core/ResourceDialog.h) and [SetupUI.h](../src/features/board/SetupUI.h):
 
 ```cpp
 enum class ResourceDialogKind : uint8_t {
@@ -61,7 +61,7 @@ When renaming a file, update every include and CMake source path. Their case mus
 
 [config/clang-format.yaml](../config/clang-format.yaml) is the formatter configuration. It uses LLVM style with four-space indentation, a 100-column limit and opening braces on the same line. Functions, conditionals and loops use multiline bodies. Include sorting is disabled.
 
-Indent the contents of every namespace, including anonymous namespaces, by four spaces (`NamespaceIndentation: All`). Keep implementation helpers and constants in anonymous namespaces inside `.cpp` files, as in [ResourceDialog.cpp](../src/ResourceDialog.cpp) and [SetupUI.cpp](../src/SetupUI.cpp). A named module namespace can group public declarations and definitions; update its callers together when introducing one.
+Indent the contents of every namespace, including anonymous namespaces, by four spaces (`NamespaceIndentation: All`). Keep implementation helpers and constants in anonymous namespaces inside `.cpp` files, as in [ResourceDialog.cpp](../src/core/ResourceDialog.cpp) and [SetupUI.cpp](../src/features/board/SetupUI.cpp). A named module namespace can group public declarations and definitions; update its callers together when introducing one.
 
 Example from `SetupUI.cpp`:
 
@@ -79,14 +79,14 @@ Run from the repository root with `clang-format` installed. If the executable is
 
 ```sh
 clang-format --style=file:config/clang-format.yaml -i \
-    src/ResourceDialog.h src/ResourceDialog.cpp
+    src/core/ResourceDialog.h src/core/ResourceDialog.cpp
 ```
 
 To check formatting without changing files:
 
 ```sh
 clang-format --style=file:config/clang-format.yaml --dry-run --Werror \
-    src/ResourceDialog.h src/ResourceDialog.cpp
+    src/core/ResourceDialog.h src/core/ResourceDialog.cpp
 ```
 
 Format only files involved in the change. Recovered and generated source keeps its separate provenance and generation workflow; see [the data contract](DATA.md).

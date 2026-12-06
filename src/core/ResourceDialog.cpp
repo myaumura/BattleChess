@@ -1,6 +1,6 @@
-#include "ResourceDialog.h"
-#include "MacBitmapFont.h"
-#include "QuickDrawControl.h"
+#include "core/ResourceDialog.h"
+#include "core/MacBitmapFont.h"
+#include "core/QuickDrawControl.h"
 #include <algorithm>
 #include <cstring>
 #include <optional>

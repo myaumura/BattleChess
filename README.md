@@ -78,7 +78,8 @@ Settings → Animation Speed opens a submenu with 1x (original timing), 1.25x, 1
 ```text
 config/    Build and formatting configuration
 lib/       C++ engine and presentation code
-src/       SDL application and native platform adapters
+src/core/      SDL application and shared platform adapters
+src/features/ SDL host code grouped by feature
 resources/ App icon and native-game screenshots
 tests/     C++ core and integration checks
 tools/     Build and run scripts only

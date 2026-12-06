@@ -1,6 +1,6 @@
-#include "ApplicationInternal.h"
-#include "MacBitmapFont.h"
-#include "hint_outline.h"
+#include "core/ApplicationInternal.h"
+#include "core/MacBitmapFont.h"
+#include "features/board/hint_outline.h"
 #include "Presentation.h"
 #include <cstdlib>
 #include <stdexcept>

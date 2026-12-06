@@ -1,5 +1,5 @@
-#include "FileDialog.h"
-#include "SDLHelpers.h"
+#include "core/FileDialog.h"
+#include "core/SDLHelpers.h"
 #include <cstdint>
 
 static Uint32 fileEvent;

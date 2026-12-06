@@ -1,4 +1,4 @@
-#include "GameSession.h"
+#include "core/GameSession.h"
 #include "Presentation.h"
 
 /* Native session initializer; no direct original entry point. Start from

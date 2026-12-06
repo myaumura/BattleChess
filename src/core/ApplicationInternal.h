@@ -1,16 +1,16 @@
 #ifndef BC_APPLICATION_INTERNAL_H
 #define BC_APPLICATION_INTERNAL_H
 
-#include "AnimationHost.h"
-#include "ComputerPlayer.h"
-#include "FileDialog.h"
-#include "GameSession.h"
-#include "ModemHost.h"
-#include "ResourceDialog.h"
+#include "features/animation/AnimationHost.h"
+#include "features/computer/ComputerPlayer.h"
+#include "core/FileDialog.h"
+#include "core/GameSession.h"
+#include "features/modem/ModemHost.h"
+#include "core/ResourceDialog.h"
 #include "SaveGame.h"
-#include "SDLHelpers.h"
-#include "SetupUI.h"
-#include "TextDialog.h"
+#include "core/SDLHelpers.h"
+#include "features/board/SetupUI.h"
+#include "core/TextDialog.h"
 #include "TimeControl.h"
 
 struct ApplicationOptions {

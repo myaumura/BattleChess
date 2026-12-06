@@ -1,5 +1,5 @@
-#include "ApplicationInternal.h"
-#include "MacBitmapFont.h"
+#include "core/ApplicationInternal.h"
+#include "core/MacBitmapFont.h"
 #include "Presentation.h"
 #include "Adjudication.h"
 #include <cstdlib>

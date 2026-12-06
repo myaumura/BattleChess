@@ -39,13 +39,14 @@ if(BC_BUILD_APP)
     add_library(presentation STATIC lib/Presentation.cpp "${BC_DATA_DIR}/original.hpp"
                 "${BC_DATA_DIR}/bitmap_fonts.hpp")
     target_include_directories(presentation PUBLIC lib "${BC_DATA_DIR}")
-    add_executable(battlechess src/main.cpp src/Application.cpp src/ApplicationUI.cpp
-                   src/ApplicationGame.cpp src/ApplicationRender.cpp src/ApplicationChecks.cpp
-                   src/GameSession.cpp src/TextDialog.cpp src/SDLHelpers.cpp src/FileDialog.cpp
-                   src/ModemHost.cpp src/MacBitmapFont.cpp
-                   src/hint_outline.cpp src/ComputerPlayer.cpp
-                   src/AnimationHost.cpp src/SetupUI.cpp src/ResourceDialog.cpp src/QuickDrawControl.cpp
+    add_executable(battlechess src/main.cpp src/core/Application.cpp src/core/ApplicationUI.cpp
+                   src/core/ApplicationGame.cpp src/core/ApplicationRender.cpp src/core/ApplicationChecks.cpp
+                   src/core/GameSession.cpp src/core/TextDialog.cpp src/core/SDLHelpers.cpp src/core/FileDialog.cpp
+                   src/features/modem/ModemHost.cpp src/core/MacBitmapFont.cpp
+                   src/features/board/hint_outline.cpp src/features/computer/ComputerPlayer.cpp
+                   src/features/animation/AnimationHost.cpp src/features/board/SetupUI.cpp src/core/ResourceDialog.cpp src/core/QuickDrawControl.cpp
                    "${BC_DATA_DIR}/animation_data.hpp" "${BC_DATA_DIR}/assets.hpp")
+    target_include_directories(battlechess PRIVATE src)
     target_link_libraries(battlechess PRIVATE recovered_core presentation SDL3::SDL3 Threads::Threads)
     configure_file(resources/icon.png "${CMAKE_CURRENT_BINARY_DIR}/battlechess-icon.png" COPYONLY)
 endif()
@@ -83,10 +84,10 @@ if(BUILD_TESTING)
     add_executable(modem_protocol_test tests/ModemProtocolTest.cpp)
     target_link_libraries(modem_protocol_test PRIVATE recovered_core)
     add_test(NAME modem_protocol_recovery COMMAND modem_protocol_test)
-    add_executable(hint_outline_check tests/hint_outline_check.cpp src/hint_outline.cpp)
+    add_executable(hint_outline_check tests/hint_outline_check.cpp src/features/board/hint_outline.cpp)
     target_include_directories(hint_outline_check PRIVATE src)
     add_test(NAME hint_outline_recovery COMMAND hint_outline_check)
-    add_executable(setup_ui_check tests/SetupUICheck.cpp src/SetupUI.cpp)
+    add_executable(setup_ui_check tests/SetupUICheck.cpp src/features/board/SetupUI.cpp)
     target_include_directories(setup_ui_check PRIVATE src)
     target_link_libraries(setup_ui_check PRIVATE recovered_core)
     add_test(NAME setup_ui_recovery COMMAND setup_ui_check)
@@ -107,26 +108,26 @@ if(BUILD_TESTING)
     add_test(NAME board_recovery COMMAND board_check)
 
     if(BC_BUILD_APP)
-        add_executable(computer_player_check tests/ComputerPlayerCheck.cpp src/ComputerPlayer.cpp)
+        add_executable(computer_player_check tests/ComputerPlayerCheck.cpp src/features/computer/ComputerPlayer.cpp)
         target_include_directories(computer_player_check PRIVATE src)
         target_link_libraries(computer_player_check PRIVATE recovered_core presentation Threads::Threads)
         add_test(NAME computer_player_recovery COMMAND computer_player_check)
         add_executable(book_check tests/BookCheck.cpp)
         target_link_libraries(book_check PRIVATE recovered_core)
         add_test(NAME original_book COMMAND book_check "${BC_DATA_DIR}/opening_book.bin")
-        add_executable(resource_dialog_check tests/resource_dialog_check.cpp src/ResourceDialog.cpp
-                       src/QuickDrawControl.cpp src/MacBitmapFont.cpp)
+        add_executable(resource_dialog_check tests/resource_dialog_check.cpp src/core/ResourceDialog.cpp
+                       src/core/QuickDrawControl.cpp src/core/MacBitmapFont.cpp)
         target_include_directories(resource_dialog_check PRIVATE src)
         target_link_libraries(resource_dialog_check PRIVATE presentation SDL3::SDL3)
         add_test(NAME resource_dialog_recovery COMMAND resource_dialog_check)
         set_tests_properties(resource_dialog_recovery PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
-        add_executable(cursor_check tests/CursorCheck.cpp src/SDLHelpers.cpp src/MacBitmapFont.cpp)
+        add_executable(cursor_check tests/CursorCheck.cpp src/core/SDLHelpers.cpp src/core/MacBitmapFont.cpp)
         target_include_directories(cursor_check PRIVATE src)
         target_link_libraries(cursor_check PRIVATE presentation SDL3::SDL3)
         add_test(NAME cursor_resources COMMAND cursor_check "${BC_DATA_DIR}")
         set_tests_properties(cursor_resources PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
-        add_executable(launch_screen_check tests/LaunchScreenCheck.cpp src/SDLHelpers.cpp
-                       src/MacBitmapFont.cpp)
+        add_executable(launch_screen_check tests/LaunchScreenCheck.cpp src/core/SDLHelpers.cpp
+                       src/core/MacBitmapFont.cpp)
         target_include_directories(launch_screen_check PRIVATE src)
         target_link_libraries(launch_screen_check PRIVATE presentation SDL3::SDL3)
         add_test(NAME launch_screen COMMAND launch_screen_check "${BC_DATA_DIR}"

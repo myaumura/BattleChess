@@ -1,7 +1,7 @@
-#include "ApplicationInternal.h"
+#include "core/ApplicationInternal.h"
 #include "Adjudication.h"
 #include "AnimationPlan.h"
-#include "MacBitmapFont.h"
+#include "core/MacBitmapFont.h"
 #include <algorithm>
 #include <stdexcept>
 

@@ -1,5 +1,5 @@
-#include "Application.h"
-#include "ApplicationInternal.h"
+#include "core/Application.h"
+#include "core/ApplicationInternal.h"
 #include "assets.hpp"
 #include <iostream>
 #include <stdexcept>

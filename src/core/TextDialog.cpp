@@ -1,4 +1,4 @@
-#include "TextDialog.h"
+#include "core/TextDialog.h"
 #include <algorithm>
 
 /* Native selection adapter; no original entry point. Opening SETTIME

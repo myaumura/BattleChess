@@ -1,4 +1,4 @@
-#include "SetupUI.h"
+#include "features/board/SetupUI.h"
 
 /* Native platform adapter for BOARDSET 0x2d9c..0x339c (tools/3rd-party/dump.log).
  * Host owns menu/palette painting and cursor sprite.

@@ -1,4 +1,4 @@
-#include "MacBitmapFont.h"
+#include "core/MacBitmapFont.h"
 
 // Native adapter (no original entrypoint): map validated UTF-8 text back to Mac Roman glyphs.
 int macBitmapCharacter(std::string_view &text) {

@@ -1,4 +1,4 @@
-#include "SDLHelpers.h"
+#include "core/SDLHelpers.h"
 #include <cassert>
 #include <cstring>
 
