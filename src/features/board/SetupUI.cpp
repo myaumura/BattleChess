@@ -9,14 +9,10 @@ namespace {
     constexpr int kPaletteRowHeight = 40;
     constexpr int kPaletteRows = 6;
 
-    bool isBoardSquare(int square) {
-        return square >= 0 && square < 120 && !(square & 0x88);
-    }
-
     unsigned countBoardPieces(const recoveredCore::Position &position) {
         unsigned count = 0;
         for (unsigned square = 0; square < 120; ++square)
-            if (isBoardSquare(square) && position.board[square].piece)
+            if (recoveredCore::isBoardSquare(square) && position.board[square].piece)
                 ++count;
         return count;
     }
@@ -39,7 +35,7 @@ void SetupUI::begin(const recoveredCore::Position &initialPosition) {
 }
 
 const char *SetupUI::click(int x, int y, int engineSquare) {
-    if (isBoardSquare(engineSquare)) {
+    if (recoveredCore::isBoardSquare(engineSquare)) {
         clickBoardSquare(engineSquare);
         return nullptr;
     }
@@ -81,7 +77,7 @@ const char *SetupUI::selectPalettePiece(int x, int y) {
 // Clear editable cells after the caller confirms the Clear Board action.
 void SetupUI::clear() {
     for (unsigned square = 0; square < 120; ++square)
-        if (isBoardSquare(square))
+        if (recoveredCore::isBoardSquare(square))
             position.board[square].piece = 0;
 }
 

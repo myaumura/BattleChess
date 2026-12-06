@@ -14,6 +14,23 @@ namespace game {
         uint16_t special; /* Castling, en passant, or promotion flag. */
         uint8_t piece;    /* Moving piece, or selected promoted piece. */
         uint8_t captured; /* Captured destination piece; zero when no piece is there. */
+
+        constexpr bool isCastle() const {
+            return (special & 1) && piece == recoveredCore::kKing;
+        }
+
+        constexpr bool isEnPassant() const {
+            return (special & 1) && piece == recoveredCore::kPawn;
+        }
+
+        constexpr bool isPromotion() const {
+            return (special & 1) && piece != recoveredCore::kKing && piece != recoveredCore::kPawn;
+        }
+
+        /* Promotion records carry the chosen piece; the source square holds a pawn. */
+        constexpr uint8_t movingPiece() const {
+            return isPromotion() ? recoveredCore::kPawn : piece;
+        }
     };
 
     constexpr int kMoveCapacity = 80;

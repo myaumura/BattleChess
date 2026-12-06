@@ -11,6 +11,9 @@
 
 namespace recoveredCore {
 
+    constexpr uint8_t kKing = 1;
+    constexpr uint8_t kPawn = 6;
+
     struct Square {
         uint8_t piece;
         uint8_t side;
@@ -29,6 +32,10 @@ namespace recoveredCore {
         int16_t lastPiece[2];     /* A5-0x6a30: last index, NOT count */
         uint8_t side, opponent;   /* A5-0x6a2c and A5-0x6a2b */
     };
+
+    constexpr bool isBoardSquare(int square) {
+        return square >= 0 && square < 120 && !(square & 0x88);
+    }
 
     int calcSquare(unsigned char file, unsigned char rank);
     void clearPieceLists(Position *p);

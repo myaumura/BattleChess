@@ -45,6 +45,7 @@ if(BC_BUILD_APP)
                    src/features/modem/ModemHost.cpp src/core/MacBitmapFont.cpp
                    src/features/board/hint_outline.cpp src/features/computer/ComputerPlayer.cpp
                    src/features/animation/AnimationHost.cpp src/features/board/SetupUI.cpp src/core/ResourceDialog.cpp src/core/QuickDrawControl.cpp
+                   src/features/pgn/PGNExport.cpp
                    "${BC_DATA_DIR}/animation_data.hpp" "${BC_DATA_DIR}/assets.hpp")
     target_include_directories(battlechess PRIVATE src)
     target_link_libraries(battlechess PRIVATE recovered_core presentation SDL3::SDL3 Threads::Threads)
@@ -91,6 +92,10 @@ if(BUILD_TESTING)
     target_include_directories(setup_ui_check PRIVATE src)
     target_link_libraries(setup_ui_check PRIVATE recovered_core)
     add_test(NAME setup_ui_recovery COMMAND setup_ui_check)
+    add_executable(pgn_export_check tests/PGNExportCheck.cpp src/features/pgn/PGNExport.cpp)
+    target_include_directories(pgn_export_check PRIVATE src)
+    target_link_libraries(pgn_export_check PRIVATE recovered_core)
+    add_test(NAME pgn_export COMMAND pgn_export_check)
     add_executable(animation_check tests/AnimationCheck.cpp)
     target_link_libraries(animation_check PRIVATE recovered_core)
     add_test(NAME animation_runtime COMMAND animation_check)

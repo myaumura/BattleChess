@@ -12,18 +12,12 @@ namespace game {
         const int kKnightSteps[8] = {14, -14, 18, -18, 31, -31, 33, -33};
         const int kPawnSteps[2] = {16, -16};
         /* Native helper (no direct original address).
-         * Purpose: Reject indices outside the 0x88 board before native array access. */
-        int squareValid(int square) {
-            return square >= 0 && square < 120 && !(square & 0x88);
-        }
-
-        /* Native helper (no direct original address).
          * Purpose: Check record bounds before trusted move handling, not validate chess geometry.
          */
         int moveRecordValid(const BCGame *game, BCMove move) {
-            return game && squareValid(move.to) && squareValid(move.from) && move.piece &&
-                   move.piece <= 6 && move.captured <= 6 && game->position.side <= 1 &&
-                   game->position.opponent <= 1;
+            return game && recoveredCore::isBoardSquare(move.to) &&
+                   recoveredCore::isBoardSquare(move.from) && move.piece && move.piece <= 6 &&
+                   move.captured <= 6 && game->position.side <= 1 && game->position.opponent <= 1;
         }
 
         /* CALCATTA 0xc11a + PIECEATT 0xc23e. Build the single displacement's
@@ -68,8 +62,8 @@ namespace game {
      * Purpose: Validate arguments before the PIECEATT translation (file offset 0xc23e). */
     int pieceAttacks(const recoveredCore::Position *position, unsigned piece, unsigned side,
                      unsigned from, unsigned to) {
-        if (!position || side > 1 || piece < 1 || piece > 6 || !squareValid((int)from) ||
-            !squareValid((int)to))
+        if (!position || side > 1 || piece < 1 || piece > 6 ||
+            !recoveredCore::isBoardSquare((int)from) || !recoveredCore::isBoardSquare((int)to))
             return 0;
         return pieceAttacksGeometry(position, (int)piece, (int)side, (int)from, (int)to);
     }
@@ -80,11 +74,12 @@ namespace game {
     /* Original: ATTACKSP, file offset 0xc348.
      * Purpose: Probe pawns then the ATTACKS (0xc410) descending piece list. */
     int attacks(const recoveredCore::Position *position, unsigned side, unsigned square) {
-        if (!position || side > 1 || !squareValid((int)square))
+        if (!position || side > 1 || !recoveredCore::isBoardSquare((int)square))
             return 0;
         for (int fileOffset = -1; fileOffset <= 1; fileOffset += 2) {
             int sourceSquare = (int)square - kPawnSteps[side] + fileOffset;
-            if (squareValid(sourceSquare) && position->board[sourceSquare].piece == 6 &&
+            if (recoveredCore::isBoardSquare(sourceSquare) &&
+                position->board[sourceSquare].piece == 6 &&
                 position->board[sourceSquare].side == side)
                 return 1;
         }
@@ -212,13 +207,13 @@ namespace game {
         if (!moveRecordValid(game, move))
             return 0;
         const recoveredCore::Position *position = &game->position;
-        if ((move.special & 1) && move.piece == 1) {
-            if (!squareValid((move.to + move.from) / 2) ||
-                (move.to <= move.from && !squareValid((int)move.to - 1)))
+        if (move.isCastle()) {
+            if (!recoveredCore::isBoardSquare((move.to + move.from) / 2) ||
+                (move.to <= move.from && !recoveredCore::isBoardSquare((int)move.to - 1)))
                 return 0;
             return castleAllowed(game, move.to, move.from);
         }
-        if ((move.special & 1) && move.piece == 6) {
+        if (move.isEnPassant()) {
             if (!game->historyCount)
                 return 0;
             BCMove last = game->history[game->historyCount - 1];
@@ -236,7 +231,7 @@ namespace game {
         if (piece == 6) {
             int middle = (move.to + move.from) / 2;
             return abs((int)move.to - move.from) < 32 ||
-                   (squareValid(middle) && !position->board[middle].piece);
+                   (recoveredCore::isBoardSquare(middle) && !position->board[middle].piece);
         }
         return pieceAttacks(position, piece, position->side, move.from, move.to);
     }
@@ -273,7 +268,7 @@ namespace game {
                     continue;
                 int pawnOrigin = target.square - kPawnSteps[position->side];
                 for (int from = pawnOrigin - 1; from <= pawnOrigin + 1; from += 2) {
-                    if (squareValid(from) && position->board[from].piece == 6 &&
+                    if (recoveredCore::isBoardSquare(from) && position->board[from].piece == 6 &&
                         position->board[from].side == position->side)
                         appendPawnMove(moves, count,
                                        BCMove{target.square, (uint16_t)from, 0, 6, target.piece});
@@ -308,12 +303,12 @@ namespace game {
                                     size_t *count) {
             int to = pawn.square + kPawnSteps[position->side];
             /* Native bounds guard: original assumes no pawns on final rank. */
-            if (!squareValid(to) || position->board[to].piece)
+            if (!recoveredCore::isBoardSquare(to) || position->board[to].piece)
                 return;
             appendPawnMove(moves, count, BCMove{(uint16_t)to, pawn.square, 0, 6, 0});
             if (to > 7 && to < 0x70 && (pawn.square > 0x5f || pawn.square < 0x18)) {
                 to += kPawnSteps[position->side];
-                if (squareValid(to) && !position->board[to].piece)
+                if (recoveredCore::isBoardSquare(to) && !position->board[to].piece)
                     appendMove(moves, count, BCMove{(uint16_t)to, pawn.square, 0, 6, 0});
             }
         }
@@ -327,8 +322,8 @@ namespace game {
             int lastDirection = entry.piece == 3 ? 3 : 7;
             for (int direction = lastDirection; direction >= firstDirection; --direction) {
                 int step = entry.piece == 5 ? kKnightSteps[direction] : kRaySteps[direction];
-                for (int to = entry.square + step; squareValid(to) && !position->board[to].piece;
-                     to += step) {
+                for (int to = entry.square + step;
+                     recoveredCore::isBoardSquare(to) && !position->board[to].piece; to += step) {
                     appendMove(moves, count, BCMove{(uint16_t)to, entry.square, 0, entry.piece, 0});
                     if (entry.piece == 1 || entry.piece == 5)
                         break;
@@ -361,7 +356,7 @@ namespace game {
                 return;
             const recoveredCore::Position *position = &game->position;
             for (int from = last.to - 1; from <= last.to + 1; from += 2) {
-                if (squareValid(from) && position->board[from].piece == 6 &&
+                if (recoveredCore::isBoardSquare(from) && position->board[from].piece == 6 &&
                     position->board[from].side == position->side)
                     appendMove(
                         moves, count,
