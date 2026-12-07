@@ -1,31 +1,17 @@
 #include "core/ApplicationInternal.h"
+#include <algorithm>
 #include <iterator>
 #include <stdexcept>
 
 /* Native MENU-resource lookup; no original address. Keep titles, actions
  * and shortcuts tied to the extracted menu inventory. */
 const OriginalMenu &Application::menuResource(int index) {
-    // Native File extension appended after Quit so original item indices stay intact.
-    if (index == 0) {
-        static const std::vector<OriginalItem> items = [] {
-            std::vector<OriginalItem> items(std::begin(menu_401), std::end(menu_401));
-            items.insert(
-                items.end(),
-                {{"-", 0}, {"Export PGN...", 'E'}, {"Import PGN...", 'I'}, {"Export GIF...", 'G'}});
-            return items;
-        }();
-        static const OriginalMenu fileMenu{401, "File", items.data(), int(items.size())};
-        return fileMenu;
-    }
-    // Native settings extension; generated Macintosh resources remain untouched.
-    if (index == 2) {
-        static const std::vector<OriginalItem> items = [] {
-            std::vector<OriginalItem> items(std::begin(menu_403), std::end(menu_403));
-            items.insert(items.end(), {{"-", 0}, {"Animation Speed", 0}});
-            return items;
-        }();
-        static const OriginalMenu settingsMenu{403, "Settings", items.data(), int(items.size())};
-        return settingsMenu;
+    if (index == kActionsMenu) {
+        static constexpr OriginalItem items[] = {
+            {"Export PGN...", 'E'}, {"Import PGN...", 'I'},  {"Export GIF...", 'G'},  {"-", 0},
+            {"Animation Speed", 0}, {"Show Both Boards", 0}, {"Enter Full Screen", 0}};
+        static constexpr OriginalMenu actions{0, "Actions", items, int(std::size(items))};
+        return actions;
     }
     for (auto &m : original_menus)
         if (m.id == ui.menuIds[index])
@@ -41,20 +27,21 @@ bool Application::menuItemEnabled(int m, int item) {
         return false;
     if (ui.editing)
         return m == 5 && item >= 0 && item < 3;
+    if (m == kActionsMenu)
+        return item == kExportPgnItem || item == kImportPgnItem || item == kFullScreenItem ||
+               (!computer.busy() &&
+                (item == kExportGifItem || item == kAnimationSpeedItem || item == kBothBoardsItem));
     if (computer.busy())
-        return (m == 1 && item == 0) ||
-               (m == 0 && (item == 0 || item == 1 || item == 6 || item == kExportPgnItem ||
-                           item == kImportPgnItem)) ||
+        return (m == 1 && item == 0) || (m == 0 && (item == 0 || item == 1 || item == 6)) ||
                (m == 2 && (item == 2 || item == 3 || item == 5 || item == 6));
-    return (m == 0 && (item <= 4 || item == 6 || item == kExportPgnItem || item == kImportPgnItem ||
-                       item == kExportGifItem)) ||
+    return (m == 0 && (item <= 4 || item == 6)) ||
            (m == 1 && ((item == 0 && playerForSide(gameState.settings,
                                                    gameState.session.game.position.side) == 1) ||
                        item == 3 || (item == 1 && !gameState.session.past.empty()) ||
                        (item == 2 && !gameState.session.future.empty()))) ||
            (m == 2 &&
-            (item == 0 || item == 1 || item == 2 || item == 3 || item == 5 || item == 6 ||
-             (modem.connected() && (item == 4 || item == 7)) || item == kAnimationSpeedItem)) ||
+            (item == 0 || (item == 1 && !ui.bothBoards) || item == 2 || item == 3 || item == 5 ||
+             item == 6 || (modem.connected() && (item == 4 || item == 7)))) ||
            (m == 6 && modem.connected() && item >= 0 && item < 4) || (m == 4 && item == 0) ||
            (m == 3 && item >= 0 && item <= 10);
 }
@@ -95,12 +82,23 @@ void Application::performMenuAction(int m, int item) {
         }
         if (item == 6)
             requestQuit();
+    }
+    if (m == kActionsMenu) {
         if (item == kExportPgnItem)
             openFileDialog(FileOperation::exportPgn);
         if (item == kImportPgnItem)
             openFileDialog(FileOperation::importPgn);
         if (item == kExportGifItem)
             openFileDialog(FileOperation::exportGif);
+        if (item == kAnimationSpeedItem) {
+            ui.menu = kActionsMenu;
+            ui.menuItem = kAnimationSpeedItem;
+            ui.menuSticky = true;
+        }
+        if (item == kBothBoardsItem)
+            setBothBoards(!ui.bothBoards);
+        if (item == kFullScreenItem)
+            toggleFullscreen();
     }
     if (m == 1 && item == 0) {
         if (computer.busy())
@@ -134,11 +132,6 @@ void Application::performMenuAction(int m, int item) {
     }
     if (m == 2 && item == 0)
         animation.soundEnabled = !animation.soundEnabled;
-    if (m == 2 && item == kAnimationSpeedItem) {
-        ui.menu = 2;
-        ui.menuItem = kAnimationSpeedItem;
-        ui.menuSticky = true;
-    }
     if (m == 2 && item == 1) {
         animation.cancel();
         ui.flat = !ui.flat;
@@ -209,19 +202,36 @@ void Application::performMenuAction(int m, int item) {
     }
 }
 
+bool Application::menuVisible(int index) const {
+    return ui.editing ? index == 5 : index != 5 && (index != 6 || modem.connected());
+}
+
+int Application::menuHeadingX(int index) const {
+    return ui.menuX[index == kActionsMenu && !modem.connected() ? 6 : index];
+}
+
+int Application::menuLeft(int index) const {
+    return std::min(menuHeadingX(index), viewWidth() - kMenuWidth);
+}
+
 /* Native MenuSelect adapter (original call 0x103f6): hit-test visible headings. */
 int Application::menuHeadingAt(int x, int y) {
     if (y < 0 || y >= 20)
         return -1;
-    for (int i = 0; i < 7; ++i)
-        if ((ui.editing ? i == 5 : i != 5 && (i != 6 || modem.connected())) && x >= ui.menuX[i] &&
-            x < ui.menuX[i] + ui.menuWidth[i])
+    for (int i = 0; i < int(std::size(ui.menuX)); ++i) {
+        const int left = menuHeadingX(i);
+        if (menuVisible(i) && x >= left && x < left + ui.menuWidth[i])
             return i;
+    }
     return -1;
 }
 
 SDL_Rect Application::speedMenuBounds() const {
-    return {ui.menuX[2] + 249, 22 + kAnimationSpeedItem * 18, 128, 5 * 18 + 4};
+    constexpr int width = 128;
+    const int left = menuLeft(kActionsMenu);
+    const int right = left + kMenuWidth - 1;
+    return {right + width <= viewWidth() ? right : left - width + 1, 22 + kAnimationSpeedItem * 18,
+            width, 5 * 18 + 4};
 }
 
 void Application::closeMenu() {
@@ -237,8 +247,8 @@ void Application::trackMenu(int x, int y) {
     if (heading >= 0)
         ui.menu = heading;
     ui.speedMenuItem = -1;
-    if (ui.menu == 2 && ui.menuItem == kAnimationSpeedItem &&
-        menuItemEnabled(2, kAnimationSpeedItem)) {
+    if (ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem &&
+        menuItemEnabled(kActionsMenu, kAnimationSpeedItem)) {
         auto bounds = speedMenuBounds();
         if (x >= bounds.x && x < bounds.x + bounds.w && y >= bounds.y && y < bounds.y + bounds.h) {
             if (y >= bounds.y + 2 && y < bounds.y + 2 + 5 * 18)
@@ -247,7 +257,8 @@ void Application::trackMenu(int x, int y) {
         }
     }
     ui.menuItem = -1;
-    if (x >= ui.menuX[ui.menu] && x < ui.menuX[ui.menu] + 250 && y >= 22) {
+    const int left = menuLeft(ui.menu);
+    if (x >= left && x < left + kMenuWidth && y >= 22) {
         int item = (y - 22) / 18;
         if (item < menuResource(ui.menu).count && menuItemEnabled(ui.menu, item) &&
             std::string(menuResource(ui.menu).items[item].label) != "-")

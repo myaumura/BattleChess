@@ -11,7 +11,7 @@
  * original bytes and change the active filename only after an atomic write. */
 void Application::saveGame(const fs::path &path) {
     saveGame::BCSaveFile candidate = gameState.saved;
-    gameState.settings.board2d = ui.flat;
+    gameState.settings.board2d = ui.bothBoards ? ui.flatBeforeBoth : ui.flat;
     gameState.settings.sound = animation.soundEnabled;
     if (!saveGame::encode(&candidate, &gameState.session.game.position, &gameState.settings) ||
         !saveGame::write(path.string().c_str(), &candidate)) {
@@ -77,7 +77,10 @@ void Application::receiveFileResult(const FileResult &result) {
     gameState.saved = candidate;
     sendBoard();
     gameState.settings = loaded;
-    ui.flat = loaded.board2d;
+    if (ui.bothBoards)
+        ui.flatBeforeBoth = loaded.board2d;
+    else
+        ui.flat = loaded.board2d;
     animation.soundEnabled = loaded.sound;
     gameState.currentFile = result.path;
     // GETSETTI (0x74b4) invokes SETLEVEL. Custom minutes are not stored in

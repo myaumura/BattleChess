@@ -1,10 +1,13 @@
 #include "core/ApplicationInternal.h"
+#include "util/PGNImport.h"
 #include "Presentation.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 
 namespace {
@@ -278,8 +281,11 @@ void Application::checkSmoke() {
         return;
     switch (rendered) {
     case 1:
+        setBothBoards(false);
         checkCustomCursors();
         checkBoardInteraction();
+        checkBothBoards();
+        checkMovePanel();
         break;
     case 2:
         checkPromotionSelection();
@@ -396,6 +402,176 @@ void Application::checkBoardInteraction() {
     }
 }
 
+void Application::checkBothBoards() {
+    animation.cancel();
+    ui.flat = true;
+    gameState.session = GameSession();
+    const int heading = menuHeadingX(kActionsMenu);
+    handlePointerPress(heading, 6);
+    handlePointerRelease(heading, 6);
+    const int bothBoardsX = menuLeft(kActionsMenu) + 20;
+    const int bothBoardsY = 26 + kBothBoardsItem * 18;
+    handlePointerPress(bothBoardsX, bothBoardsY);
+    handlePointerRelease(bothBoardsX, bothBoardsY);
+    const int dualWidth = logicalWidth + kFlatViewWidth;
+    const int dualHeight = 20 + original_content_height + kPanelHeight;
+    if (!ui.bothBoards || ui.flat || !dualView() || viewWidth() != dualWidth ||
+        presentedWidth != dualWidth || dualWidth >= 2 * logicalWidth ||
+        viewHeight() != dualHeight || presentedHeight != dualHeight)
+        throw std::runtime_error("Both-boards layout failed");
+    require(SDL_SetWindowSize(window, dualWidth + 120, dualHeight + 300) && SDL_SyncWindow(window),
+            "Resize dual-view window");
+    SDL_Event expose{};
+    expose.type = SDL_EVENT_WINDOW_EXPOSED;
+    expose.window.windowID = SDL_GetWindowID(window);
+    expose.window.data1 = 1;
+    require(SDL_PushEvent(&expose), "Send live-resize expose event");
+    int outputWidth, outputHeight;
+    require(SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight), "Resize output");
+    if (presentedOutputWidth != outputWidth || presentedOutputHeight != outputHeight)
+        throw std::runtime_error("Live resize did not redraw before returning to the event loop");
+
+    renderBoard();
+    float windowX, windowY;
+    require(SDL_RenderCoordinatesToWindow(rendererPtr, 0, 0, &windowX, &windowY),
+            "Convert dual-view origin");
+    if (windowX <= 0 || windowY != 0)
+        throw std::runtime_error("Both-boards menu bar is not at the top of the window");
+    SDL_Rect viewport;
+    require(SDL_GetRenderViewport(rendererPtr, &viewport) &&
+                SDL_SetRenderViewport(rendererPtr, nullptr),
+            "Read resized window margin");
+    const SDL_Rect corner{0, outputHeight - 1, 1, 1};
+    Surface margin(SDL_RenderReadPixels(rendererPtr, &corner), SDL_DestroySurface);
+    require(SDL_SetRenderViewport(rendererPtr, &viewport), "Restore resized viewport");
+    Uint8 red = 0, green = 0, blue = 0;
+    require(bool(margin) && SDL_ReadSurfacePixel(margin.get(), 0, 0, &red, &green, &blue, nullptr),
+            "Read margin pixel");
+    if (red != 255 || green != 255 || blue != 255)
+        throw std::runtime_error("Resized window has a black margin");
+    // Select e2 on the perspective board (left) and choose e4 on the flat board (right).
+    auto centre = [](bool viewFlat, int display, int offset) {
+        const int *xs = viewFlat ? flat_hit_x : perspective_hit_x;
+        const int *ys = viewFlat ? flat_hit_y : perspective_hit_y;
+        int row = display / 8, col = display % 8;
+        return std::pair<int, int>{offset + (xs[row * 9 + col] + xs[row * 9 + col + 1]) / 2,
+                                   20 + (ys[row] + ys[row + 1]) / 2};
+    };
+    auto [fromX, fromY] = centre(false, 52, 0);
+    auto [toX, toY] = centre(true, 36, logicalWidth - kFlatViewLeft);
+    if (boardSquareAt(fromX, fromY) != 52 || boardSquareAt(toX, toY) != 36)
+        throw std::runtime_error("Both-boards hit test failed");
+    handlePointerPress(fromX, fromY);
+    handlePointerPress(toX, toY);
+    if (gameState.session.game.position.board[0x34].piece != 6)
+        throw std::runtime_error("Both-boards move failed");
+    syncAnimation();
+    const recoveredCore::Position &during = flatViewPosition();
+    if (!animation.busy() || during.board[0x14].piece != 6 || during.board[0x34].piece)
+        throw std::runtime_error("Flat view advanced before the animation finished");
+    renderBoard();
+    animation.finishImmediately();
+    const recoveredCore::Position &after = flatViewPosition();
+    if (after.board[0x14].piece || after.board[0x34].piece != 6)
+        throw std::runtime_error("Flat view did not follow the finished move");
+    renderBoard();
+    performMenuAction(0, 4);
+    if (!ui.editing || dualView() || !ui.flat || viewWidth() != logicalWidth)
+        throw std::runtime_error("Board setup did not use the single flat view");
+    performMenuAction(5, 2);
+    if (ui.editing || !dualView() || ui.flat)
+        throw std::runtime_error("Both-boards view not restored after setup");
+    performMenuAction(kActionsMenu, kBothBoardsItem);
+    applyLayout(false);
+    if (ui.bothBoards || !ui.flat || viewWidth() != logicalWidth ||
+        presentedWidth != logicalWidth || presentedHeight != 20 + original_content_height)
+        throw std::runtime_error("Both-boards view did not restore the single board");
+    // Leave the flat single view and a fresh game, as the following checks expect.
+    animation.cancel();
+    gameState.session = GameSession();
+}
+
+void Application::checkMovePanel() {
+    auto load = [&](const std::string &text) {
+        PgnImport imported = importPgn(text);
+        if (!imported.error.empty())
+            throw std::runtime_error("Panel check PGN: " + imported.error);
+        resetGame();
+        gameState.session.game = imported.start;
+        for (const game::BCMove &move : imported.moves)
+            if (!gameState.session.apply(move, false))
+                throw std::runtime_error("Panel check move rejected");
+    };
+    // A game too long for the panel scrolls to keep the latest move in view.
+    std::string shuffle;
+    for (int i = 0; i < 30; ++i)
+        shuffle += "Nf3 Nf6 Ng1 Ng8 ";
+    load(shuffle + "*");
+    setBothBoards(true);
+    applyLayout(false);
+    auto tokens = panelTokens();
+    auto shows = [&](int ply) {
+        return std::any_of(tokens.begin(), tokens.end(),
+                           [&](const PanelToken &token) { return token.ply == ply; });
+    };
+    if (panelMoves().size() != 120 || !shows(119) || shows(0))
+        throw std::runtime_error("Panel did not scroll to the latest move");
+
+    // A realistic game that fits: numbering, castling and captures in SAN.
+    load("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O "
+         "9. h3 Nb8 10. d4 Nbd7 11. c4 c6 12. cxb5 axb5 13. Nc3 Bb7 14. Bg5 b4 15. Nb1 h6 "
+         "16. Bh4 c5 17. dxe5 Nxe4 18. Bxe7 Qxe7 19. exd6 Qf6 20. Nbd2 Nxd6 *");
+    const auto &moves = panelMoves();
+    tokens = panelTokens();
+    if (moves.size() != 40 || moves.front() != "e4" || moves[8] != "O-O" ||
+        moves.back() != "Nxd6" || !shows(0) || !shows(39) || tokens.front().text != "1.")
+        throw std::runtime_error("Panel move list is wrong");
+    render();
+    if (!options.screenshotPath.empty()) {
+        Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
+        require(bool(image), "Panel screenshot");
+        auto path = options.screenshotPath.parent_path() / "both-boards-panel.png";
+        require(SDL_SavePNG(image.get(), path.string().c_str()), "Panel screenshot save");
+    }
+
+    // Clicking a move jumps there through the ordinary history, and back again.
+    auto clickPly = [&](int ply) {
+        for (const auto &token : panelTokens())
+            if (token.ply == ply) {
+                int y = 20 + original_content_height + 8 + token.row * 18 + 4;
+                handlePointerPress(token.x + 1, y);
+                handlePointerRelease(token.x + 1, y);
+                return;
+            }
+        throw std::runtime_error("Panel move not shown");
+    };
+    clickPly(9); // 5... Be7
+    if (gameState.session.past.size() != 10 || gameState.session.future.size() != 30 ||
+        panelMoves().size() != 40)
+        throw std::runtime_error("Panel click did not take back");
+    clickPly(39);
+    if (gameState.session.past.size() != 40 || !gameState.session.future.empty())
+        throw std::runtime_error("Panel click did not replay");
+    // Number labels are not moves.
+    auto number = panelTokens().front();
+    handlePointerPress(number.x + 1, 20 + original_content_height + 8 + 4);
+    if (gameState.session.past.size() != 40)
+        throw std::runtime_error("Panel number label changed the game");
+
+    // Full screen toggles from Actions and keeps the layout consistent.
+    bool wasFullscreen = fullscreen();
+    performMenuAction(kActionsMenu, kFullScreenItem);
+    performMenuAction(kActionsMenu, kFullScreenItem);
+    applyLayout(false);
+    if (fullscreen() != wasFullscreen || ui.alertId || presentedHeight != viewHeight())
+        throw std::runtime_error("Full screen toggle failed");
+
+    setBothBoards(false);
+    applyLayout(false);
+    animation.cancel();
+    gameState.session = GameSession();
+}
+
 void Application::checkPgnImportAndGifExport(const fs::path &directory) {
     auto writeText = [](const fs::path &path, const char *text) {
         std::ofstream out(path, std::ios::binary);
@@ -413,11 +589,11 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
     if (ui.alertId)
         throw std::runtime_error("Imported finished game raised an ending alert");
 
-    // Record the 3D view through the original animations, including capture and mate.
+    // Export the 3D view from a flat live board, including capture and mate.
     fs::path gifPath = directory / "mate.gif";
     writeText(gifPath, "old GIF");
     bool savedFlat = ui.flat, savedFast = animation.fast;
-    ui.flat = false;
+    ui.flat = true;
     animation.begin(gameState.session.past.back().position,
                     gameState.session.game.history[gameState.session.game.historyCount - 1],
                     ui.flat);
@@ -431,15 +607,24 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
     gameState.session.past[1] = before;
     if (exportGifFile(directory / "mate") < 40 || ui.alertId)
         throw std::runtime_error("GIF export failed");
-    std::ifstream gif(gifPath, std::ios::binary);
-    char header[6]{};
-    gif.read(header, 6);
-    if (std::string(header, 6) != "GIF89a")
+    if (gifProgressFrames < 3)
+        throw std::runtime_error("GIF export showed no progress");
+    auto readBytes = [](const fs::path &path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{});
+    };
+    const std::string single = readBytes(gifPath);
+    if (single.compare(0, 6, "GIF89a") != 0)
         throw std::runtime_error("GIF export wrote too little");
     if (!animation.displays(gameState.session.game.position, ui.flat) || animation.busy() ||
         animation.fast != savedFast || SDL_GetRenderTarget(rendererPtr) != previousTarget ||
         gameState.session.past.size() != 7)
         throw std::runtime_error("GIF export changed live state");
+    setBothBoards(true);
+    const fs::path dualPath = directory / "mate-both.gif";
+    if (!exportGifFile(dualPath) || ui.alertId || readBytes(dualPath) != single)
+        throw std::runtime_error("GIF export differs between views");
+    setBothBoards(false);
     ui.flat = savedFlat;
 
     // The imported moves are ordinary history: Take Back reopens the game.
@@ -500,18 +685,27 @@ void Application::checkMenuTracking() {
     assert(ui.menu == -1 && animation.soundEnabled != soundBefore);
     animation.soundEnabled = soundBefore;
     double speedBefore = animation.speed;
+    const int actionsHeading = menuHeadingX(kActionsMenu);
+    const int speedItemX = menuLeft(kActionsMenu) + 20;
+    const auto speedPopup = speedMenuBounds();
+    const int speedRow = speedPopup.y + 4;
+    const int speedChoiceX = speedPopup.x + 20;
+    assert(speedPopup.x >= 0 && speedPopup.x + speedPopup.w <= viewWidth());
+    assert(menuResource(0).items == menu_401 && menuResource(2).items == menu_403);
     constexpr double speeds[] = {1.0, 1.25, 1.5, 1.75, 2.0};
     for (int choice = 0; choice < 5; ++choice) {
-        handlePointerPress(ui.menuX[2], 6);
+        handlePointerPress(actionsHeading, 6);
         double before = animation.speed;
-        trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
-        assert(ui.menuItem == 9 && animation.speed == before);
-        // Keep the parent open on release, then click in the popup to its right.
-        handlePointerRelease(ui.menuX[2] + 20, 26 + 9 * 18);
-        assert(ui.menu == 2 && ui.menuItem == 9 && animation.speed == before);
-        int x = ui.menuX[2] + 270, y = 26 + (9 + choice) * 18;
+        trackMenu(speedItemX, speedRow);
+        assert(ui.menuItem == kAnimationSpeedItem && animation.speed == before);
+        // Keep the parent open on release, then click in the speed submenu.
+        handlePointerRelease(speedItemX, speedRow);
+        assert(ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem &&
+               animation.speed == before);
+        int x = speedChoiceX, y = speedRow + choice * 18;
         trackMenu(x, y);
-        assert(ui.menu == 2 && ui.menuItem == 9 && animation.speed == before);
+        assert(ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem &&
+               animation.speed == before);
         render();
         if (choice == 2 && !options.screenshotPath.empty()) {
             Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
@@ -525,26 +719,26 @@ void Application::checkMenuTracking() {
         assert(ui.menu == -1 && animation.speed == speeds[choice]);
     }
     // Hover across both popups while held; leaving the popup must cancel selection.
-    handlePointerPress(ui.menuX[2], 6);
-    trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
-    trackMenu(ui.menuX[2] + 270, 26 + 11 * 18);
-    handlePointerRelease(ui.menuX[2] + 270, 26 + 11 * 18);
+    handlePointerPress(actionsHeading, 6);
+    trackMenu(speedItemX, speedRow);
+    trackMenu(speedChoiceX, speedRow + 2 * 18);
+    handlePointerRelease(speedChoiceX, speedRow + 2 * 18);
     assert(ui.menu == -1 && animation.speed == 1.5);
-    handlePointerPress(ui.menuX[2], 6);
-    trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
-    trackMenu(ui.menuX[2] + 270, 26 + 13 * 18);
+    handlePointerPress(actionsHeading, 6);
+    trackMenu(speedItemX, speedRow);
+    trackMenu(speedChoiceX, speedRow + 4 * 18);
     handlePointerRelease(500, 300);
     assert(ui.menu == -1 && animation.speed == 1.5);
-    handlePointerPress(ui.menuX[2], 6);
-    trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
+    handlePointerPress(actionsHeading, 6);
+    trackMenu(speedItemX, speedRow);
     trackMenu(ui.menuX[0], 6);
     handlePointerRelease(ui.menuX[0], 6); // Dragging back onto a title leaves that menu open.
     assert(ui.menu == 0 && ui.menuItem == -1 && animation.speed == 1.5);
     handlePointerPress(ui.menuX[0], 6);
     handlePointerRelease(ui.menuX[0], 6);
     assert(ui.menu == -1 && animation.speed == 1.5);
-    handlePointerPress(ui.menuX[2], 6);
-    trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
+    handlePointerPress(actionsHeading, 6);
+    trackMenu(speedItemX, speedRow);
     SDL_Event escape{};
     escape.type = SDL_EVENT_KEY_DOWN;
     escape.key.key = SDLK_ESCAPE;
@@ -595,17 +789,16 @@ void Application::checkMenuTracking() {
     handleEvent(focusLost);
     handlePointerRelease(ui.menuX[0] + 20, 26);
     assert(ui.menu == -1 && !ui.menuSticky && !ui.alertId);
-    // Click Settings, click Animation Speed, click a speed.
+    // Click Actions, click Animation Speed, click a speed.
     speedBefore = animation.speed;
-    handlePointerPress(ui.menuX[2], 6);
-    handlePointerRelease(ui.menuX[2], 6);
-    const int speedRow = 26 + kAnimationSpeedItem * 18;
-    handlePointerPress(ui.menuX[2] + 20, speedRow);
-    handlePointerRelease(ui.menuX[2] + 20, speedRow);
-    assert(ui.menu == 2 && ui.menuItem == kAnimationSpeedItem);
+    handlePointerPress(actionsHeading, 6);
+    handlePointerRelease(actionsHeading, 6);
+    handlePointerPress(speedItemX, speedRow);
+    handlePointerRelease(speedItemX, speedRow);
+    assert(ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem);
     const int doubleSpeedRow = speedRow + 4 * 18;
-    handlePointerPress(ui.menuX[2] + 270, doubleSpeedRow);
-    handlePointerRelease(ui.menuX[2] + 270, doubleSpeedRow);
+    handlePointerPress(speedChoiceX, doubleSpeedRow);
+    handlePointerRelease(speedChoiceX, doubleSpeedRow);
     assert(ui.menu == -1 && animation.speed == 2.0);
     animation.speed = speedBefore;
 }

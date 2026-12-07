@@ -30,8 +30,10 @@ int runApplication(int argc, char **argv) {
             options.check = true;
         else if (a == "--flat")
             options.flat = true;
+        else if (a == "--both")
+            options.both = true;
         else if (a == "--help") {
-            std::cout << "--data PATH [--flat] [--smoke] [--check-assets] [--screenshot "
+            std::cout << "--data PATH [--flat] [--both] [--smoke] [--check-assets] [--screenshot "
                          "FILE] [--serial DEVICE]\nClick a piece, then its destination. File / New "
                          "Game; Move / Take "
                          "Back, Replay, Force Move or Suggest Move.\nOriginal computer search; "
@@ -56,7 +58,7 @@ int runApplication(int argc, char **argv) {
     const int logicalHeight = 20 + original_content_height;
     Handle<SDL_Window, SDL_DestroyWindow> window(
         SDL_CreateWindow("Battle Chess", 2 * logicalWidth, 2 * logicalHeight,
-                         SDL_WINDOW_RESIZABLE |
+                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                              ((options.smoke || options.animationCheck || options.modemCheck)
                                   ? SDL_WINDOW_HIDDEN
                                   : 0)),
@@ -102,6 +104,33 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
       checkedCursor(loadCursor(options.data / "assets/raw/CURS_401.bin")), ui(options.flat) {
     require(options.serialPath.empty() || modem.connected(), "Open serial device");
     fileEvent = registerFileDialogEvent();
+    require(SDL_SetRenderLogicalPresentation(rendererPtr, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED),
+            "Use application canvas");
+    applyLayout(false);
+    if (options.both)
+        setBothBoards(true);
+    require(SDL_AddEventWatch(redrawOnLiveResize, this), "Watch live resize");
+}
+
+Application::~Application() {
+    SDL_RemoveEventWatch(redrawOnLiveResize, this);
+}
+
+bool SDLCALL Application::redrawOnLiveResize(void *userdata, SDL_Event *event) {
+    if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != 1 || !SDL_IsMainThread())
+        return true;
+    auto &app = *static_cast<Application *>(userdata);
+    if (event->window.windowID != SDL_GetWindowID(app.window) || app.resizeDrawError ||
+        SDL_GetRenderTarget(app.rendererPtr))
+        return true;
+
+    // The OS can hold SDL_PollEvent inside its resize loop, so draw here without advancing play.
+    try {
+        app.render(false);
+    } catch (...) {
+        app.resizeDrawError = std::current_exception();
+    }
+    return true;
 }
 
 /* Quit 0x2cd4/0x3cbe: both native quit paths send the original modem line. */
@@ -126,6 +155,8 @@ int Application::run() {
         SDL_Event event;
         while (SDL_PollEvent(&event))
             handleEvent(event);
+        if (resizeDrawError)
+            std::rethrow_exception(resizeDrawError);
         updateModem();
         if (quitting && (modem.quitComplete() || SDL_GetTicks() >= quitDeadline))
             running = false;

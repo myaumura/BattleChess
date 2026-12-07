@@ -2,7 +2,10 @@
 #include "ui/components/MacBitmapFont.h"
 #include "drawing/hint_outline.h"
 #include "Presentation.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <stdexcept>
 
 /* Original: DRAWSQUA, file offset 0xb62e. Outline the selected board square
@@ -53,16 +56,94 @@ static void drawSelection(SDL_Renderer *renderer, int square, bool flat, unsigne
     line(bottomLeftX + 1, bottom, topLeftX + 1, top);
 }
 
+/* Set Up Board edits on the single flat view with palettes at both content edges. */
+bool Application::dualView() const {
+    return ui.bothBoards && !ui.editing;
+}
+
+int Application::viewWidth() const {
+    return dualView() ? logicalWidth + kFlatViewWidth : logicalWidth;
+}
+
+/* Native presentation adapter; no original entry point. Widen the logical canvas for
+ * the side-by-side view and, when requested, resize the window to fit the display.
+ * Whole-pixel scaling keeps the 1-bit artwork crisp. The dual canvas is anchored
+ * to the top so its menu stays there even when there is spare vertical space. */
+void Application::applyLayout(bool resizeWindow) {
+    const int width = viewWidth(), height = viewHeight();
+    if (resizeWindow && !fullscreen()) {
+        double scale = 2;
+        SDL_Rect usable;
+        if (SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+            display && SDL_GetDisplayUsableBounds(display, &usable))
+            scale = std::min({scale, double(usable.w) / width, double(usable.h) / height});
+        if (scale >= 1)
+            scale = std::floor(scale);
+        SDL_SetWindowSize(window, int(width * scale), int(height * scale));
+    }
+
+    int outputWidth, outputHeight;
+    require(SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight), "Output size");
+    if (outputWidth <= 0 || outputHeight <= 0)
+        return;
+    if (width == presentedWidth && height == presentedHeight &&
+        outputWidth == presentedOutputWidth && outputHeight == presentedOutputHeight)
+        return;
+
+    float scale = std::min(float(outputWidth) / width, float(outputHeight) / height);
+    if (scale >= 1)
+        scale = std::floor(scale);
+    const SDL_Rect canvas{int((outputWidth / scale - width) / 2),
+                          dualView() ? 0 : int((outputHeight / scale - height) / 2), width, height};
+    require(SDL_SetRenderScale(rendererPtr, scale, scale) &&
+                SDL_SetRenderViewport(rendererPtr, &canvas),
+            "Set application canvas");
+    presentedWidth = width;
+    presentedHeight = height;
+    presentedOutputWidth = outputWidth;
+    presentedOutputHeight = outputHeight;
+}
+
+/* While a move animates on the perspective board, keep the flat view on the
+ * pre-move position so both boards agree; afterwards show the committed position. */
+const recoveredCore::Position &Application::flatViewPosition() const {
+    if (animation.busy() || gameState.session.pending || gameState.session.promotionWalk)
+        return gameState.session.animationBefore;
+    return gameState.session.game.position;
+}
+
+/* Native side-by-side adapter; no original entry point. The primary view keeps
+ * the original single-board path; the flat view is drawn into a second viewport. */
 void Application::renderBoard() {
     setGrayscale(rendererPtr, 255);
     require(SDL_RenderClear(rendererPtr), "Clear");
+    renderBoardView(ui.flat, true);
+    if (!dualView())
+        return;
+    // Shift the flat port so its board grid starts at the seam, and clip away its
+    // left margin so it cannot paint over the perspective board.
+    const int height = 20 + original_content_height;
+    SDL_Rect canvas;
+    const bool hasViewport = SDL_RenderViewportSet(rendererPtr);
+    require(SDL_GetRenderViewport(rendererPtr, &canvas), "Canvas viewport");
+    SDL_Rect port{canvas.x + logicalWidth - kFlatViewLeft, canvas.y, kFlatViewLeft + kFlatViewWidth,
+                  height};
+    SDL_Rect clip{kFlatViewLeft, 0, kFlatViewWidth, height};
+    require(SDL_SetRenderViewport(rendererPtr, &port), "Flat view");
+    require(SDL_SetRenderClipRect(rendererPtr, &clip), "Flat view clip");
+    renderBoardView(true, false);
+    require(SDL_SetRenderClipRect(rendererPtr, nullptr), "Reset clip");
+    require(SDL_SetRenderViewport(rendererPtr, hasViewport ? &canvas : nullptr), "Reset view");
+}
+
+void Application::renderBoardView(bool viewFlat, bool primary) {
     SDL_FRect src{0, 0, 512, 330}, dst{0, 20, 512, 330};
     require(SDL_RenderTexture(rendererPtr,
-                              ui.flat ? textures.flatBoard.get() : textures.perspective.get(), &src,
-                              &dst),
+                              viewFlat ? textures.flatBoard.get() : textures.perspective.get(),
+                              &src, &dst),
             "Board");
     if (gameState.session.selected >= 0)
-        drawSelection(rendererPtr, gameState.session.selected, ui.flat);
+        drawSelection(rendererPtr, gameState.session.selected, viewFlat);
     /* Original PRINTHIN (0x66d0): source-first, twenty two-tick phases;
      * destination retains the previous pen until its next scheduled draw. */
     if (gameState.hint) {
@@ -71,18 +152,19 @@ void Application::renderBoard() {
         if (!pens.from)
             gameState.hint.reset();
         else {
-            drawSelection(rendererPtr, gameState.hint->from, ui.flat, pens.from);
+            drawSelection(rendererPtr, gameState.hint->from, viewFlat, pens.from);
             if (pens.to)
-                drawSelection(rendererPtr, gameState.hint->to, ui.flat, pens.to);
+                drawSelection(rendererPtr, gameState.hint->to, viewFlat, pens.to);
         }
     }
-    bool originalScene = animation.busy() || gameState.session.promotionWalk ||
-                         gameState.session.mateAnimationDone ||
-                         animation.displays(gameState.session.game.position, ui.flat);
+    bool originalScene = primary && (animation.busy() || gameState.session.promotionWalk ||
+                                     gameState.session.mateAnimationDone ||
+                                     animation.displays(gameState.session.game.position, viewFlat));
     if (originalScene)
         animation.draw(false);
-    const recoveredCore::Position &shown =
-        ui.editing ? ui.setup.position : gameState.session.game.position;
+    const recoveredCore::Position &shown = ui.editing ? ui.setup.position
+                                           : primary  ? gameState.session.game.position
+                                                      : flatViewPosition();
     uint8_t display[64];
     recoveredCore::setupDisplayBoard(&shown, display);
     // PLACE / INSERTFO: back ranks first, equal-y sprites newest first.
@@ -92,18 +174,20 @@ void Application::renderBoard() {
                 int i = row * 8 + col;
                 if (!display[i])
                     continue;
-                int shape = (ui.flat ? flat_shapes : perspective_shapes)[display[i] & 63] - 17;
+                int shape = (viewFlat ? flat_shapes : perspective_shapes)[display[i] & 63] - 17;
                 int count =
-                    ui.flat ? int(std::size(flat_piece_shapes)) : int(std::size(standing_shapes));
+                    viewFlat ? int(std::size(flat_piece_shapes)) : int(std::size(standing_shapes));
                 if (shape < 0 || shape >= count)
                     throw std::runtime_error("Invalid original shape selector");
-                auto s = (ui.flat ? flat_piece_shapes : standing_shapes)[shape];
+                auto s = (viewFlat ? flat_piece_shapes : standing_shapes)[shape];
                 int side = shown.board[presentation::displayToEngine(i)].side;
-                auto &t = (ui.flat ? textures.flatPieces : textures.standing)[side * count + shape];
-                drawTexture(rendererPtr, t.get(), (ui.flat ? flat_x : perspective_x)[i] - s.hx,
-                            20 + (ui.flat ? flat_y : perspective_y)[row] - s.hy, s.width, s.height);
+                auto &pieces = viewFlat ? textures.flatPieces : textures.standing;
+                auto &t = pieces[side * count + shape];
+                drawTexture(rendererPtr, t.get(), (viewFlat ? flat_x : perspective_x)[i] - s.hx,
+                            20 + (viewFlat ? flat_y : perspective_y)[row] - s.hy, s.width,
+                            s.height);
             }
-    if (ui.editing)
+    if (primary && ui.editing)
         for (int side = 0; side < 2; ++side)
             for (int piece = 1; piece <= 6; ++piece) {
                 recoveredCore::Position sample{};
@@ -116,7 +200,7 @@ void Application::renderBoard() {
                             (side == 1 ? 30 : 474) - g.hx, 20 + 30 + (piece - 1) * 40 - g.hy,
                             g.width, g.height);
             }
-    if (ui.editing && ui.setup.heldPiece) {
+    if (primary && ui.editing && ui.setup.heldPiece) {
         recoveredCore::Position sample{};
         recoveredCore::insertPiece(&sample, ui.setup.heldPiece, ui.setup.heldSide, 0);
         uint8_t codes[64];
@@ -130,61 +214,65 @@ void Application::renderBoard() {
 
 void Application::renderMenus() {
     setGrayscale(rendererPtr, 255);
-    drawRectangle(rendererPtr, 0, 0, logicalWidth, 20);
+    drawRectangle(rendererPtr, 0, 0, viewWidth(), 20);
     setGrayscale(rendererPtr, 0);
-    drawRectangle(rendererPtr, 0, 19, logicalWidth, 1);
+    drawRectangle(rendererPtr, 0, 19, viewWidth(), 1);
     // Native MenuSelect highlight adapter (original call 0x103f6).
-    for (int i = 0; i < 7; ++i)
-        if (ui.editing ? i == 5 : i != 5 && (i != 6 || modem.connected())) {
+    for (int i = 0; i < int(std::size(ui.menuX)); ++i)
+        if (menuVisible(i)) {
+            const int heading = menuHeadingX(i);
             if (i == ui.menu) {
                 setGrayscale(rendererPtr, 0);
-                drawRectangle(rendererPtr, ui.menuX[i], 0, ui.menuWidth[i], 19);
+                drawRectangle(rendererPtr, heading, 0, ui.menuWidth[i], 19);
             }
             setGrayscale(rendererPtr, i == ui.menu ? 255 : 0);
-            drawSystemText(rendererPtr, ui.menuX[i], chicago_available ? 1 : 6,
-                           menuResource(i).title);
+            drawSystemText(rendererPtr, heading, chicago_available ? 1 : 6, menuResource(i).title);
         }
     if (ui.menu >= 0) {
-        auto &m = menuResource(ui.menu);
+        const auto &m = menuResource(ui.menu);
+        const int left = menuLeft(ui.menu);
         setGrayscale(rendererPtr, 255);
-        drawRectangle(rendererPtr, ui.menuX[ui.menu], 20, 250, m.count * 18 + 4);
+        drawRectangle(rendererPtr, left, 20, kMenuWidth, m.count * 18 + 4);
         setGrayscale(rendererPtr, 0);
-        drawRectangle(rendererPtr, ui.menuX[ui.menu], 20, 250, m.count * 18 + 4, false);
+        drawRectangle(rendererPtr, left, 20, kMenuWidth, m.count * 18 + 4, false);
         for (int i = 0; i < m.count; ++i) {
             bool selected = i == ui.menuItem && menuItemEnabled(ui.menu, i);
             if (selected) {
                 setGrayscale(rendererPtr, 0);
-                drawRectangle(rendererPtr, ui.menuX[ui.menu] + 1, 22 + i * 18, 248, 18);
+                drawRectangle(rendererPtr, left + 1, 22 + i * 18, kMenuWidth - 2, 18);
             }
             setGrayscale(rendererPtr, selected ? 255 : menuItemEnabled(ui.menu, i) ? 0 : 150);
             const char *label = m.items[i].label;
             if (std::string(label) == "-") {
-                drawRectangle(rendererPtr, ui.menuX[ui.menu] + 3, 34 + i * 18, 244, 1);
+                drawRectangle(rendererPtr, left + 3, 34 + i * 18, kMenuWidth - 6, 1);
                 continue;
             }
             if (ui.menu == 2 && i == 0)
                 label = animation.soundEnabled ? "Turn Sound Off" : "Turn Sound On";
             if (ui.menu == 2 && i == 1)
                 label = ui.flat ? "Switch to 3D Board" : "Switch to 2D Board";
+            if (ui.menu == kActionsMenu && i == kFullScreenItem)
+                label = fullscreen() ? "Exit Full Screen" : "Enter Full Screen";
             if ((ui.menu == 2 && (i == 2 + gameState.settings.whitePlayer ||
                                   i == 5 + gameState.settings.blackPlayer)) ||
                 (ui.menu == 3 && i == gameState.settings.level) ||
-                (ui.menu == 6 && i == 2 && gameState.autoAnswer))
-                drawSystemText(rendererPtr, ui.menuX[ui.menu] + 4,
-                               (chicago_available ? 22 : 26) + i * 18, "+");
-            drawSystemText(rendererPtr, ui.menuX[ui.menu] + 16,
-                           (chicago_available ? 22 : 26) + i * 18, label);
-            if (ui.menu == 2 && i == kAnimationSpeedItem)
-                drawSystemText(rendererPtr, ui.menuX[ui.menu] + 234,
-                               (chicago_available ? 22 : 26) + i * 18, ">");
+                (ui.menu == 6 && i == 2 && gameState.autoAnswer) ||
+                (ui.menu == kActionsMenu && i == kBothBoardsItem && ui.bothBoards))
+                drawSystemText(rendererPtr, left + 4, (chicago_available ? 22 : 26) + i * 18, "+");
+            drawSystemText(rendererPtr, left + 16, (chicago_available ? 22 : 26) + i * 18, label);
+            if (ui.menu == kActionsMenu && i == kAnimationSpeedItem) {
+                const bool opensLeft = speedMenuBounds().x < left;
+                drawSystemText(rendererPtr, left + (opensLeft ? 4 : kMenuWidth - 16),
+                               (chicago_available ? 22 : 26) + i * 18, opensLeft ? "<" : ">");
+            }
             if (m.items[i].shortcut) {
                 char key[] = {char(m.items[i].shortcut), 0};
-                drawSystemText(rendererPtr, ui.menuX[ui.menu] + 234,
+                drawSystemText(rendererPtr, left + kMenuWidth - 16,
                                (chicago_available ? 22 : 26) + i * 18, key);
             }
         }
-        if (ui.menu == 2 && ui.menuItem == kAnimationSpeedItem &&
-            menuItemEnabled(2, kAnimationSpeedItem)) {
+        if (ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem &&
+            menuItemEnabled(kActionsMenu, kAnimationSpeedItem)) {
             auto bounds = speedMenuBounds();
             setGrayscale(rendererPtr, 255);
             drawRectangle(rendererPtr, bounds.x, bounds.y, bounds.w, bounds.h);
@@ -269,11 +357,20 @@ void Application::captureScreenshot() {
     }
 }
 
-void Application::render() {
+void Application::render(bool saveScreenshot) {
+    if (drawingFrame)
+        return;
+    drawingFrame = true;
+    struct EndFrame {
+        bool &drawing;
+        ~EndFrame() {
+            drawing = false;
+        }
+    } endFrame{drawingFrame};
     // GETCOMMA 0x2744 / CHANGECU 0x10cd6: System CURS4 while input is blocked,
     // CURS400 during search, CURS401 in check. Native dialogs retain the arrow.
     SDL_Cursor *cursor = SDL_GetDefaultCursor();
-    if (ui.mouseX >= 0 && ui.mouseX < logicalWidth && ui.mouseY >= 20 &&
+    if (ui.mouseX >= 0 && ui.mouseX < viewWidth() && ui.mouseY >= 20 &&
         ui.mouseY < 20 + original_content_height && ui.menu < 0 && !ui.alertId &&
         !ui.textDialog.open && !ui.fileWaiting && !ui.editing &&
         gameState.session.promotion.empty()) {
@@ -287,9 +384,12 @@ void Application::render() {
     }
     if (SDL_GetCursor() != cursor)
         require(SDL_SetCursor(cursor), "Set cursor");
+    applyLayout(false);
     renderBoard();
+    renderPanel();
     renderMenus();
     renderDialogs();
-    captureScreenshot();
+    if (saveScreenshot)
+        captureScreenshot();
     require(SDL_RenderPresent(rendererPtr), "Present");
 }

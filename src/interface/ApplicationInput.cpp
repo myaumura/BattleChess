@@ -8,6 +8,8 @@
 void Application::handleEvent(const SDL_Event &e) {
     if (e.type == SDL_EVENT_QUIT)
         requestQuit();
+    if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+        applyLayout(false);
     if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         ui.dialogButton.cancel();
         closeMenu();
@@ -63,6 +65,12 @@ void Application::handleEvent(const SDL_Event &e) {
         }
         if ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) && ui.alertId)
             dismissAlert(1);
+        // F11 or the macOS Control-Command-F shortcut.
+        if (e.key.key == SDLK_F11 ||
+            (e.key.key == SDLK_F && (e.key.mod & SDL_KMOD_GUI) && (e.key.mod & SDL_KMOD_CTRL))) {
+            toggleFullscreen();
+            return;
+        }
         if (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) {
             if (e.key.key == SDLK_N)
                 performMenuAction(0, 0);
@@ -71,11 +79,11 @@ void Application::handleEvent(const SDL_Event &e) {
             if (e.key.key == SDLK_S)
                 performMenuAction(0, 2);
             if (e.key.key == SDLK_E)
-                performMenuAction(0, kExportPgnItem);
+                performMenuAction(kActionsMenu, kExportPgnItem);
             if (e.key.key == SDLK_I)
-                performMenuAction(0, kImportPgnItem);
+                performMenuAction(kActionsMenu, kImportPgnItem);
             if (e.key.key == SDLK_G)
-                performMenuAction(0, kExportGifItem);
+                performMenuAction(kActionsMenu, kExportGifItem);
             if (e.key.key == SDLK_Q)
                 performMenuAction(0, 6);
             if (e.key.key == SDLK_F)
@@ -122,13 +130,38 @@ void Application::handlePointerRelease(int x, int y) {
     int selectedMenu = ui.menu, selectedItem = ui.menuItem;
     int selectedSpeed = ui.speedMenuItem;
     closeMenu();
-    if (selectedMenu == 2 && selectedItem == kAnimationSpeedItem && selectedSpeed >= 0 &&
-        menuItemEnabled(2, kAnimationSpeedItem)) {
+    if (selectedMenu == kActionsMenu && selectedItem == kAnimationSpeedItem && selectedSpeed >= 0 &&
+        menuItemEnabled(kActionsMenu, kAnimationSpeedItem)) {
         animation.speed = 1 + selectedSpeed * 0.25;
         return;
     }
     if (selectedItem >= 0)
         performMenuAction(selectedMenu, selectedItem);
+}
+
+/* Native side-by-side hit test; no original entry point. The cropped right view
+ * maps back to flat-board content coordinates. */
+int Application::boardSquareAt(int x, int y) const {
+    if (dualView() && x >= logicalWidth)
+        return presentation::hitSquare(x - logicalWidth + kFlatViewLeft, y - 20, true);
+    return presentation::hitSquare(x, y - 20, ui.flat);
+}
+
+/* Native side-by-side toggle; no original entry point. The perspective board
+ * hosts the recovered animations, so the left view is always 3D while active. */
+void Application::setBothBoards(bool on) {
+    if (on == ui.bothBoards)
+        return;
+    if (on)
+        ui.flatBeforeBoth = ui.flat;
+    bool target = on ? false : ui.flatBeforeBoth;
+    if (ui.flat != target) {
+        animation.cancel();
+        ui.flat = target;
+    }
+    ui.bothBoards = on;
+    gameState.session.selected = -1;
+    applyLayout(true);
 }
 
 /* Native hit-test dispatcher; no single original entry point. Modal
@@ -192,7 +225,11 @@ void Application::handlePointerPress(int x, int y) {
         }
         return;
     }
-    int display = presentation::hitSquare(x, y - 20, ui.flat);
+    if (dualView() && y >= 20 + original_content_height) {
+        handlePanelPress(x, y);
+        return;
+    }
+    int display = boardSquareAt(x, y);
     if (ui.editing) {
         if (auto error = ui.setup.click(x, y - 20,
                                         display < 0 ? -1 : presentation::displayToEngine(display)))

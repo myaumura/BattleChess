@@ -10,12 +10,14 @@
 #include "management/ComputerPlayer.h"
 #include "management/ModemHost.h"
 #include "original.hpp"
+#include <exception>
 
 struct ApplicationOptions {
     fs::path data, screenshotPath;
     std::string serialPath;
     bool modemQuitWindow = false;
     bool smoke = false, check = false, flat = false, animationCheck = false, modemCheck = false;
+    bool both = false;
 };
 
 /* Internal host interface. The UI and game state belong to the SDL thread; the
@@ -25,6 +27,7 @@ class Application {
   public:
     Application(const ApplicationOptions &, SDL_Window *, SDL_Renderer *, GameTextures &,
                 AnimationHost &, uint32_t &randomState);
+    ~Application();
     int run();
 
   private:
@@ -39,6 +42,23 @@ class Application {
     Cursor blockedCursor, thinkingCursor, checkedCursor;
     UIState ui;
 
+    int presentedWidth = 0, presentedHeight = 0;
+    int presentedOutputWidth = 0, presentedOutputHeight = 0;
+    bool drawingFrame = false;
+    std::exception_ptr resizeDrawError;
+    static constexpr int kFlatViewMargin = 8;
+    static constexpr int kFlatViewLeft = flat_hit_x[0] - kFlatViewMargin;
+    static constexpr int kFlatViewWidth = flat_hit_x[8] + kFlatViewMargin - kFlatViewLeft;
+    static constexpr int kPanelHeight = 112;
+    struct PanelToken {
+        std::string text;
+        int ply; // Move index, or -1 for a move number.
+        int x, row, width;
+    };
+    std::vector<game::BCGame> panelLine;
+    std::vector<std::string> panelSan;
+    int gifProgressFrames = 0;
+    bool gifProgressCaptured = false;
     bool running = true, quitting = false;
     Uint64 quitDeadline = 0;
     int rendered = 0;
@@ -58,9 +78,14 @@ class Application {
     void requestQuit();
 
     // Menus
-    static constexpr int kAnimationSpeedItem = 9;
-    static constexpr int kExportPgnItem = 8, kImportPgnItem = 9, kExportGifItem = 10;
+    static constexpr int kActionsMenu = 7;
+    static constexpr int kExportPgnItem = 0, kImportPgnItem = 1, kExportGifItem = 2;
+    static constexpr int kAnimationSpeedItem = 4, kBothBoardsItem = 5, kFullScreenItem = 6;
+    static constexpr int kMenuWidth = 250;
     const OriginalMenu &menuResource(int index);
+    bool menuVisible(int index) const;
+    int menuHeadingX(int index) const;
+    int menuLeft(int index) const;
     bool menuItemEnabled(int menu, int item);
     void performMenuAction(int menu, int item);
     int menuHeadingAt(int x, int y);
@@ -80,6 +105,8 @@ class Application {
     void handleEvent(const SDL_Event &);
     void handlePointerRelease(int x, int y);
     void handlePointerPress(int x, int y);
+    int boardSquareAt(int x, int y) const;
+    void setBothBoards(bool on);
 
     // Saved games and exports
     void saveGame(const fs::path &path);
@@ -99,15 +126,32 @@ class Application {
     void updateModem();
 
     // Board, menus and dialogs (ApplicationRender.cpp).
-    void render();
+    static bool SDLCALL redrawOnLiveResize(void *userdata, SDL_Event *event);
+    void render(bool saveScreenshot = true);
+    bool dualView() const;
+    int viewWidth() const;
+    void applyLayout(bool resizeWindow);
+    const recoveredCore::Position &flatViewPosition() const;
     void renderBoard();
+    void renderBoardView(bool viewFlat, bool primary);
     void renderMenus();
     void renderDialogs();
     void captureScreenshot();
 
+    // Information panel and full screen (ApplicationPanel.cpp).
+    int viewHeight() const;
+    const std::vector<std::string> &panelMoves();
+    std::vector<PanelToken> panelTokens();
+    void renderPanel();
+    void handlePanelPress(int x, int y);
+    bool fullscreen() const;
+    void toggleFullscreen();
+
     // Existing native integration probes (ApplicationChecks.cpp).
     void checkModem();
     void checkSmoke();
+    void checkBothBoards();
+    void checkMovePanel();
     void checkPgnImportAndGifExport(const fs::path &directory);
     void checkModemLocalMove();
     void checkModemRemoteMove();

@@ -11,19 +11,28 @@ struct UIState {
     }
 
     bool flat;
-    int menu = -1, menuItem = -1, speedMenuItem = -1;
+    // The perspective view hosts the animations while both boards are shown.
+    bool bothBoards = false;
+    bool flatBeforeBoth = false;
+
+    int menu = -1;
+    int menuItem = -1;
+    int speedMenuItem = -1;
     // Native extension: a menu released over its title stays open for click-to-select.
     bool menuSticky = false;
     const int menuIds[7] = {401, 402, 403, 404, 400, 405, 406};
-    const int menuX[7] = {30, 80, 130, 220, 8, 30, 275};
-    const int menuWidth[7] = {45, 45, 80, 45, 18, 160, 60};
+    const int menuX[8] = {30, 80, 130, 220, 8, 30, 275, 340};
+    const int menuWidth[8] = {45, 45, 80, 45, 18, 160, 60, 65};
 
-    float mouseX = 0, mouseY = 0;
-    bool editing = false, previousFlat = false;
+    float mouseX = 0;
+    float mouseY = 0;
+    bool editing = false;
+    bool previousFlat = false;
     SetupUI setup{};
 
     TextDialog textDialog;
-    int alertId = 0, confirmAction = 0;
+    int alertId = 0;
+    int confirmAction = 0;
     ResourceDialogButton dialogButton;
     std::string message;
     bool fileWaiting = false;

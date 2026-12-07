@@ -18,6 +18,7 @@ if(BC_BUILD_APP)
         src/game/ApplicationGame.cpp
         src/entity/GameSession.cpp
         src/ui/ApplicationDialogs.cpp
+        src/ui/ApplicationPanel.cpp
         src/interface/ApplicationInput.cpp
         src/actions/ApplicationMenus.cpp
         src/drawing/ApplicationRender.cpp
