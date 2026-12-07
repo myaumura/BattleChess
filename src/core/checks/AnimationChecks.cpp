@@ -68,8 +68,8 @@ namespace {
                 "Animation integration timeout case=" + std::to_string(cases) +
                 " piece=" + std::to_string(move.piece) +
                 " victim=" + std::to_string(move.captured) + " from=" + std::to_string(move.from) +
-                " to=" + std::to_string(move.to) + " head=" + std::to_string(animation.scene.head) +
-                " type=" + std::to_string(animation.scene.active[animation.scene.head].type));
+                " to=" + std::to_string(move.to) +
+                " type=" + std::to_string(animation.scene.activeNodeType()));
         int destination = presentation::engineToDisplay(move.to);
         if (animation.mirror3D && !flat)
             destination = 63 - destination;

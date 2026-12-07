@@ -70,15 +70,87 @@ static void finish(animation::BCAnimation *a) {
     }
     assert(n < 100);
 }
+
+namespace {
+    animation::BCAnimClip missingClip(void *, int, int) {
+        return {};
+    }
+
+    const uint8_t *getSoundTime(void *, int, int) {
+        return sound_time;
+    }
+
+    // Failed activation leaves the error sticky, but later activation still tries to allocate.
+    void checkAvailableSlots(animation::BCAnimation &a, unsigned available) {
+        for (unsigned i = 0; i <= available; ++i) {
+            unsigned index = 2 + i;
+            a.nodes[index] = animation::BCAnimNode{animation::kSlide, 2, 255, 255, 0, 0, 0, 0};
+            assert(animation::activate(&a, index) == -1);
+            assert(a.nodes[index].status == (i < available ? 1 : 2));
+        }
+    }
+
+    // Invalid node arguments fail after allocation, before appending or starting parallel work.
+    void checkInvalidPreparationKeepsAllocation() {
+        animation::BCAnimation a;
+        setup(&a, animation::kWalk);
+        a.nodes[0].dest = 64;
+        a.nodes[0].parallel = 1;
+        a.nodes[1] = animation::BCAnimNode{animation::kSlide, 2, 255, 255, 0, 0, 0, 0};
+        assert(animation::activate(&a, 0) == -1);
+        assert(a.activeNodeType() == 0);
+        assert(a.nodes[0].status == 1 && a.nodes[1].status == 2);
+        checkAvailableSlots(a, 3);
+    }
+
+    // Missing assets set error while preserving the original append/parallel activation order.
+    void checkAssetFailureStillActivatesParallel() {
+        for (unsigned failure = 0; failure < 2; ++failure) {
+            animation::BCAnimation a;
+            setup(&a, animation::kWalk);
+            if (failure == 0)
+                a.assets.clip = missingClip;
+            else
+                a.assets.timing = nullptr;
+            a.nodes[0].parallel = 1;
+            a.nodes[1] = animation::BCAnimNode{animation::kSlide, 2, 255, 255, 0, 0, 0, 0};
+            assert(animation::activate(&a, 0) == -1);
+            assert(a.activeNodeType() == animation::kWalk);
+            assert(a.nodes[0].status == 1 && a.nodes[1].status == 1);
+            checkAvailableSlots(a, 2);
+        }
+    }
+
+    // A flat skipped node starts parallel work before reusing its own slot for its successor.
+    void checkFlatSkipActivationOrder() {
+        animation::BCAnimation a;
+        setup(&a, animation::kTurn);
+        a.flat = 1;
+        a.nodes[0].parallel = 1;
+        a.nodes[0].next = 2;
+        a.nodes[1] = animation::BCAnimNode{animation::kWalk, 2, 255, 255, 0, 1, 0, 0};
+        a.nodes[2] = animation::BCAnimNode{animation::kStand, 2, 255, 255, 0, 0, 0, 0};
+        assert(animation::activate(&a, 0) == 0);
+        assert(a.activeNodeType() == animation::kWalk);
+        assert(a.nodes[0].status == 0 && a.nodes[1].status == 1 && a.nodes[2].status == 1);
+        assert(animation::step(&a, 6) == 0);
+        assert(a.nodes[1].status == 1 && a.nodes[2].status == 0);
+        assert(a.sprites[0].frame == 900 && a.sprites[0].order == 2);
+    }
+} // namespace
+
 // Native validation (no original entrypoint): Run the animation check regression assertions.
 int main(void) {
+    checkInvalidPreparationKeepsAllocation();
+    checkAssetFailureStillActivatesParallel();
+    checkFlatSkipActivationOrder();
     assert(animation::coordinate(10, 0, 6, 1) == 8);
     assert(animation::coordinate(0, 10, 6, 1) == 2);
     animation::BCAnimation a;
     setup(&a, animation::kWalk);
     assert(!animation::activate(&a, 0));
     assert(!animation::step(&a, 5));
-    assert(!a.active[0].started);
+    assert(a.sprites[0].order == 0);
     assert(!animation::step(&a, 6));
     assert(a.sprites[0].frame == 100 && a.sprites[0].x == 0);
     assert(!animation::step(&a, 12));
@@ -86,10 +158,10 @@ int main(void) {
     finish(&a);
     assert(a.sprites[0].targetX == 20);
     setup(&a, animation::kWalk);
+    a.assets.timing = getSoundTime;
     animation::activate(&a, 0);
-    a.active[0].timing = sound_time;
     animation::step(&a, 6);
-    assert(sounds == 1 && a.active[0].delay == 1);
+    assert(sounds == 1);
     animation::step(&a, 12);
     assert(a.sprites[0].frame == 100);
     animation::step(&a, 18);
@@ -132,7 +204,8 @@ int main(void) {
     a.assets.combatTiming[0] = a.assets.combatTiming[1] = fast;
     animation::activate(&a, 0);
     finish(&a);
-    assert(a.combatState == 4 && a.sprites[0].frame == 401 && a.sprites[1].targetX == 35);
+    assert(a.nodes[0].status == 0 && a.nodes[1].status == 0);
+    assert(a.sprites[0].frame == 401 && a.sprites[1].targetX == 35);
     setup(&a, animation::kWalk);
     a.flat = 1;
     animation::activate(&a, 0);
@@ -150,7 +223,7 @@ int main(void) {
     a.sprites[1].square = 1;
     animation::activate(&a, 0);
     animation::step(&a, 6);
-    assert(a.nodes[0].status == 0 && a.nodes[2].status == 1 && !a.active[1].started);
+    assert(a.nodes[0].status == 0 && a.nodes[2].status == 1 && a.sprites[1].order == 0);
     finish(&a);
     assert(a.sprites[1].targetX == 40);
     puts("animation handlers: ok");

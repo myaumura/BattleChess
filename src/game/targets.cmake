@@ -13,7 +13,14 @@ add_library(recovered_core STATIC
     src/game/SaveGame.cpp
     src/game/SetupBoard.cpp
     src/drawing/Animation.cpp
+    src/drawing/AnimationMovePreparation.cpp
     src/drawing/AnimationPlan.cpp
+    src/drawing/animation/ActiveAnimationNodes.cpp
+    src/drawing/animation/AnimationGraphBuilder.cpp
+    src/drawing/animation/AnimationNode.cpp
+    src/drawing/animation/AnimationNodePlayback.cpp
+    src/drawing/animation/CaptureAnimationPlan.cpp
+    src/drawing/animation/MoveAnimationPlan.cpp
 )
 
 target_link_libraries(recovered_core PRIVATE native_files)

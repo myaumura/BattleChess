@@ -63,6 +63,8 @@ When renaming a file, update every include and CMake source path. Their case mus
 
 Put each enum case on its own line, with a trailing comma after the last case.
 
+Declare one data member per line in structs and classes, even when consecutive members share a type.
+
 Indent the contents of every namespace, including anonymous namespaces, by four spaces (`NamespaceIndentation: All`). Keep implementation helpers and constants in anonymous namespaces inside `.cpp` files, as in [ResourceDialog.cpp](../src/ui/components/ResourceDialog.cpp) and [SetupUI.cpp](../src/ui/SetupUI.cpp). A named module namespace can group public declarations and definitions; update its callers together when introducing one.
 
 Example from `SetupUI.cpp`:
