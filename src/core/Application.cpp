@@ -107,7 +107,8 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
       blockedCursor(loadCursor(options.data / "assets/raw/System_CURS_4.bin")),
       thinkingCursor(loadCursor(options.data / "assets/raw/CURS_400.bin")),
       checkedCursor(loadCursor(options.data / "assets/raw/CURS_401.bin")), ui(options.flat),
-      idle(options.smoke ? 1u : uint32_t(SDL_GetTicksNS())) {
+      idle(options.smoke ? 1u : uint32_t(SDL_GetTicksNS())),
+      lichess(options.smoke ? nullptr : SDL_getenv("BC_LICHESS_URL")) {
     require(options.serialPath.empty() || modem.connected(), "Open serial device");
     fileEvent = registerFileDialogEvent();
     require(SDL_SetRenderLogicalPresentation(rendererPtr, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED),

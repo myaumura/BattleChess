@@ -128,6 +128,37 @@ The core registers 22 C++ tests. The SDL app build registers 30. A build without
 
 Standalone C++ checks are grouped under `tests/game`, `tests/drawing`, `tests/management`, `tests/ui`, and `tests/util`. [CTest registrations](../tests/targets.cmake)
 
+### Use a Lichess test server
+
+The libcurl build can connect to a Board API-compatible test server instead of the default `https://lichess.org`. Start the server, launch the app with its base URL and a test credential, then choose **Lichess → Connect…**.
+
+```sh
+BC_LICHESS_URL=http://127.0.0.1:8080 BC_LICHESS_TEST_TOKEN=test-token ./tools/run.sh
+```
+
+The override applies to API requests, event streams and links to games on that server. Use a disposable token accepted by the test server. Test-server connections use `BC_LICHESS_TEST_TOKEN` and leave the normal Lichess token and macOS Keychain entry alone. Unset `BC_LICHESS_URL` to return to the production service. The automated checks use their own loopback server and injected replies.
+
+### Refresh documentation screenshots
+
+Run the app build above with `BC_DATA_DIR` set. `native_smoke` saves PNGs in the build directory using SDL's software renderer. Copy the following captures from that run to `resources/`.
+
+| Capture in `build/` | File in `resources/` |
+|---|---|
+| `readme-perspective.png` | `perspective.png` |
+| `readme-flat.png` | `flat.png` |
+| `readme-combat-60.png` | `combat.png` |
+| `both-boards-panel.png` | `both-boards.png` |
+| `board-rotated-3d.png`, `lichess-lobby.png`, `lichess-game.png`, `idle-animation.png`, `gif-export-progress.png` | Same filenames |
+
+`native_smoke` also writes `build/original-comparison.png` with coordinates and the captured-piece strip off. To compare it with a saved initial frame from the original Macintosh executable, pass both paths to the [recovery tools' frame comparator](https://github.com/myaumura/BattleChess-re-tools/blob/main/tools/recompilation/compare_original_frame.py).
+
+```sh
+python3 /path/to/compare_original_frame.py build/original-comparison.png \
+    --original /path/to/original-initial.png --exact-viewport
+```
+
+### Troubleshooting
+
 - **SDL3 package missing or too old:** install SDL3 3.4+ development files and set its CMake prefix. Check the version selected in CMake's configure output.
 - **`BC_DATA_DIR` missing or incomplete:** select a prepared pack containing all files listed in [DATA.md](DATA.md), outside the source repository.
 - **Runtime data missing:** the path passed with `--data` must refer to the same pack used at build time, including its `assets/` directory and animation pixels.

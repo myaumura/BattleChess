@@ -55,9 +55,26 @@ namespace {
     }
 } // namespace
 
-LichessState::LichessState() = default;
+LichessState::LichessState(const char *server) : testServer(server ? server : "") {
+    if (testServer.empty())
+        return;
+    const size_t host = testServer.rfind("https://", 0) == 0 ? 8 : 7;
+    if ((host == 7 && testServer.rfind("http://", 0) != 0) || testServer.size() <= host ||
+        testServer[host] == '/' || testServer.find_first_of("?# \t\r\n") != std::string::npos)
+        throw std::invalid_argument("BC_LICHESS_URL must be an HTTP(S) base URL");
+    while (testServer.back() == '/')
+        testServer.pop_back();
+}
 LichessState::~LichessState() = default;
 LichessState &LichessState::operator=(LichessState &&) noexcept = default;
+
+const char *LichessState::baseUrl() const {
+    return testServer.empty() ? kDefaultBase : testServer.c_str();
+}
+
+bool LichessState::usesKeychain() const {
+    return !offline && testServer.empty();
+}
 
 bool Application::lichessAvailable() const {
     return BC_HAVE_LICHESS || lichess.offline;
@@ -75,7 +92,7 @@ void Application::lichessRequest(const std::string &tag, const std::string &meth
     }
 #if BC_HAVE_LICHESS
     if (!lichess.client)
-        lichess.client = std::make_unique<LichessClient>(kDefaultBase, kUserAgent);
+        lichess.client = std::make_unique<LichessClient>(lichess.baseUrl(), kUserAgent);
     lichess.client->setToken(lichess.token);
     lichess.client->request(tag, method, path, form);
 #else
@@ -95,7 +112,7 @@ void Application::lichessOpenStream(const std::string &name, const std::string &
     }
 #if BC_HAVE_LICHESS
     if (!lichess.client)
-        lichess.client = std::make_unique<LichessClient>(kDefaultBase, kUserAgent);
+        lichess.client = std::make_unique<LichessClient>(lichess.baseUrl(), kUserAgent);
     lichess.client->setToken(lichess.token);
     lichess.client->openStream(name, method, path, form, lichess.streamGenerations.at(name));
 #endif
@@ -225,30 +242,36 @@ void Application::lichessMenuAction(int item) {
             lichessDisconnect();
             return;
         }
-        const char *environment = std::getenv("BC_LICHESS_TOKEN");
+        const char *environment = lichess.offline ? nullptr : std::getenv(
+            lichess.testServer.empty() ? "BC_LICHESS_TOKEN" : "BC_LICHESS_TEST_TOKEN");
         std::string token = environment && *environment ? environment : "";
-        if (token.empty() && !lichess.offline)
+        if (token.empty() && lichess.usesKeychain())
             token = loadLichessToken();
         if (!token.empty()) {
             lichessConnect(token, false);
+            return;
+        }
+        if (!lichess.testServer.empty()) {
+            showAlert("Set BC_LICHESS_TEST_TOKEN to connect to the test server.");
             return;
         }
         openLichessPrompt(kTokenPrompt);
         openUrl(lichess, kTokenPage);
         return;
     }
-    case kLichessForget:
-        if (!lichess.offline)
+    case kLichessForget: {
+        const bool stored = lichess.usesKeychain() && lichessTokenStorageAvailable();
+        if (stored)
             forgetLichessToken();
         lichessDisconnect();
         lichess.token.clear();
-        showAlert(lichessTokenStorageAvailable()
-                      ? "The Lichess token was removed from the Keychain."
-                      : "The Lichess token was forgotten.");
+        showAlert(stored ? "The Lichess token was removed from the Keychain."
+                         : "The Lichess token was forgotten.");
         return;
+    }
     case kLichessAnalyse:
         if (lichess.onlineSession && !lichess.gameId.empty())
-            openUrl(lichess, std::string(kDefaultBase) + "/" + lichess.gameId);
+            openUrl(lichess, std::string(lichess.baseUrl()) + "/" + lichess.gameId);
         else
             lichessAnalyse();
         return;
@@ -470,7 +493,8 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
             auto json = Json::parse(incoming.body);
             lichess.username = json ? (*json)["username"].str("Lichess player") : "Lichess player";
             lichess.connected = true;
-            if (lichess.tokenFromPrompt && !lichess.offline && !saveLichessToken(lichess.token) &&
+            if (lichess.tokenFromPrompt && lichess.usesKeychain() &&
+                !saveLichessToken(lichess.token) &&
                 lichessTokenStorageAvailable())
                 showAlert("Connected, but the token could not be saved in the Keychain.");
             lichessOpenStream("events", "GET", "/api/stream/event");
@@ -478,7 +502,8 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
             lichess.lobbyOnConnect = true;
             lichessRequest("playing", "GET", "/api/account/playing?nb=50");
         } else if (incoming.status == 401) {
-            if (!lichess.tokenFromPrompt && !lichess.offline && !std::getenv("BC_LICHESS_TOKEN"))
+            if (!lichess.tokenFromPrompt && lichess.usesKeychain() &&
+                !std::getenv("BC_LICHESS_TOKEN"))
                 forgetLichessToken();
             lichess.token.clear();
             showAlert("Lichess did not accept this token.");
@@ -1003,7 +1028,7 @@ std::string Application::lobbyRowText(const LobbyRow &row) const {
     if (g.secondsLeft >= 0 && g.speed != "correspondence")
         text += " - " + formatLichessClock(g.secondsLeft * 1000);
     if (!g.boardPlayable)
-        text += " - on lichess.org";
+        text += lichess.testServer.empty() ? " - on lichess.org" : " - on test server";
     return text;
 }
 
@@ -1228,7 +1253,7 @@ void Application::lichessLobbyAction(int button) {
         }
         LichessState::LobbyGame game = lichess.games[row.index];
         if (!game.boardPlayable) {
-            openUrl(lichess, std::string(kDefaultBase) + "/" + game.id);
+            openUrl(lichess, std::string(lichess.baseUrl()) + "/" + game.id);
             return;
         }
         if (lichess.inGame && game.id == lichess.gameId) {

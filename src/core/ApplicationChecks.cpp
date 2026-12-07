@@ -665,6 +665,11 @@ void Application::checkBoardAids() {
         resetGame();
         ui.flat = false;
         shot("readme-perspective.png");
+        performMenuAction(kViewMenu, kCapturedItem);
+        performMenuAction(kViewMenu, kCoordinatesItem);
+        shot("original-comparison.png");
+        performMenuAction(kViewMenu, kCoordinatesItem);
+        performMenuAction(kViewMenu, kCapturedItem);
         ui.flat = true;
         shot("readme-flat.png");
         ui.flat = false;
@@ -1367,6 +1372,20 @@ void Application::checkLichess(const fs::path &directory) {
     performMenuAction(kLichessMenu, kLichessConnect);
     if (lichess.connected || !sent("CLOSE events"))
         fail("disconnect");
+
+    lichess = LichessState("http://127.0.0.1:8080/");
+    if (lichess.usesKeychain())
+        fail("test server must not use the Lichess Keychain entry");
+    lichess.offline = true;
+    performMenuAction(kLichessMenu, kLichessConnect);
+    if (!ui.alertId || ui.textDialog.open || !lichess.outbox.empty())
+        fail("test server without a test token must not open the production token page");
+    dismissAlert(1);
+    lichess.onlineSession = true;
+    lichess.gameId = "fixture";
+    performMenuAction(kLichessMenu, kLichessAnalyse);
+    if (!sent("OPEN http://127.0.0.1:8080/fixture"))
+        fail("test game opens on the configured server");
 
     animation.cancel();
     animation.minimumSpeed = 1;

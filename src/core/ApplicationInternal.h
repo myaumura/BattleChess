@@ -29,6 +29,7 @@ struct LichessState {
 #endif
     bool offline = false;            // Smoke checks record requests instead of sending them.
     std::vector<std::string> outbox; // Recorded requests in offline mode.
+    std::string testServer;
     std::string token, username;
     bool tokenFromPrompt = false, connecting = false, connected = false;
     Uint64 reconnectEventsAt = 0, reconnectGameAt = 0;
@@ -63,9 +64,11 @@ struct LichessState {
     std::string lobbyStatus;
     std::deque<LichessChallenge> challenges;
     std::string promptedChallenge;
-    LichessState();
+    explicit LichessState(const char *testServer = nullptr);
     ~LichessState();
     LichessState &operator=(LichessState &&) noexcept;
+    const char *baseUrl() const;
+    bool usesKeychain() const;
 };
 
 struct ApplicationOptions {

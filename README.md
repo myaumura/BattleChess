@@ -6,7 +6,7 @@ Unofficial C++ recompilation of Battle Chess for Macintosh (1991), originally wr
 
 The C++17 core translates recovered Macintosh move rules, opening-book traversal, evaluation, search, save format, and animation logic. The C++17 host replaces the Macintosh Toolbox with SDL3 and native file dialogs. This is a reverse-engineering project, not a clean-room implementation or an official release.
 
-Implemented features include human/computer play, perspective and flat boards, movement and combat animations, promotion, board setup, save/load, move suggestions, and POSIX serial play. Full original-game parity remains incomplete: original idle-animation reachability, original save/modem interoperability, and complete animation, audio, and computer-play comparisons still need verification.
+The native app includes local and computer play, the recovered movement and combat animations, PGN and GIF export, dual boards, and optional Lichess play. See the [feature guide and contributor credit](FEATURES.md) and the [comparison with the 1991 Macintosh release](docs/ROADMAP.md#comparison-with-the-original).
 
 ## Screenshots
 
@@ -18,11 +18,25 @@ Captured from the native SDL application using an external game-data pack. These
 
 ![Pawn combat in the native animation runtime](resources/combat.png)
 
+| Both boards and move list | Black-side perspective |
+|---|---|
+| ![Both boards side by side with the move list and captures](resources/both-boards.png) | ![Perspective board viewed from Black's side](resources/board-rotated-3d.png) |
+
+| Lichess lobby | Lichess game |
+|---|---|
+| ![Lichess lobby with running games](resources/lichess-lobby.png) | ![Online game showing clocks and the Lichess menu](resources/lichess-game.png) |
+
+| Bishop idle animation | GIF export |
+|---|---|
+| ![Bishop playing an idle animation](resources/idle-animation.png) | ![GIF export progress over the board](resources/gif-export-progress.png) |
+
+The Lichess images use simulated Board API events. The [build guide](docs/BUILD.md#refresh-documentation-screenshots) describes how to regenerate the captures.
+
 ## Documentation
 
 - [Build on macOS and Linux](docs/BUILD.md): dependencies, core/app builds, release builds and troubleshooting.
 - [Code style](docs/CODE_STYLE.md): naming, filenames, namespace indentation and formatting commands.
-- [Roadmap and feature coverage](docs/ROADMAP.md): implemented features, validation results and remaining recovery work.
+- [Roadmap and validation](docs/ROADMAP.md) covers original-game comparisons and the planned iPadOS and Windows ports.
 - [External game data](docs/DATA.md): required pack files and the boundary between source and original resources.
 - [BattleChess-re-tools](https://github.com/myaumura/BattleChess-re-tools): the public reverse-engineering tools; [prepare data](https://github.com/myaumura/BattleChess-re-tools/blob/main/docs/PREPARE_DATA.md) and [follow the recovery process](https://github.com/myaumura/BattleChess-re-tools/blob/main/docs/WORKFLOW.md).
 
