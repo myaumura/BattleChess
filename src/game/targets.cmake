@@ -16,6 +16,8 @@ add_library(recovered_core STATIC
     src/drawing/AnimationPlan.cpp
 )
 
+target_link_libraries(recovered_core PRIVATE native_files)
+
 target_include_directories(recovered_core PUBLIC
     src/game
     src/game/search

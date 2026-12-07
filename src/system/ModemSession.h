@@ -17,6 +17,7 @@ namespace modemSession {
     };
     /* Native device adapter. Caller owns returned descriptor and closes it. */
     int open(const char *path);
+    void close(int fd);
     int available(const BCModemSession *session);
     int write(BCModemSession *session, const uint8_t *bytes, size_t size);
     /* READBLOC writes into a 256-byte caller buffer, including on failure.

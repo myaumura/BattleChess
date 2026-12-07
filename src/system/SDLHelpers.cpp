@@ -20,8 +20,8 @@ Texture createTexture(SDL_Renderer *renderer, SDL_Surface *surface) {
 /* Native asset loader; no original entry point. Load a PNG and
  * transfer its pixels to a renderer-owned texture. */
 Texture loadTexture(SDL_Renderer *renderer, const fs::path &path) {
-    Surface image(SDL_LoadPNG(path.string().c_str()), SDL_DestroySurface);
-    require(bool(image), "Load " + path.string());
+    Surface image(SDL_LoadPNG(path.u8string().c_str()), SDL_DestroySurface);
+    require(bool(image), "Load " + path.u8string());
     return createTexture(renderer, image.get());
 }
 

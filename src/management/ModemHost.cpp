@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <chrono>
 #include <iterator>
-#include <unistd.h>
 
 namespace {
     constexpr char kQuitMessage[] = "Your Opponent just quit\r";
@@ -21,7 +20,7 @@ ModemHost::~ModemHost() {
     if (worker.valid())
         worker.wait();
     if (session.fd >= 0)
-        close(session.fd);
+        modemSession::close(session.fd);
 }
 
 bool ModemHost::connected() const {

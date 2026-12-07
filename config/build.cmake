@@ -8,7 +8,9 @@ option(BC_LICHESS "Build Lichess online play when libcurl is available" ON)
 
 set(BC_DATA_DIR "" CACHE PATH "Prepared game data directory outside this repository")
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+if(MSVC)
+    add_compile_options(/utf-8 /UNDEBUG)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     add_compile_options(-Wall -Wextra -Wpedantic)
     # Keep assertion-based checks active in Release builds.
     add_compile_options(-UNDEBUG)

@@ -121,11 +121,12 @@ void Application::captureScreenshot() {
     if (!options.screenshotPath.empty() && (rendered == 0 || (options.smoke && rendered >= 2))) {
         Surface s(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
         require(bool(s), "Screenshot");
-        auto output = rendered == 0 ? options.screenshotPath
-                                    : options.screenshotPath.parent_path() /
-                                          (options.screenshotPath.stem().string() + "-" +
-                                           std::to_string(rendered) + ".png");
-        require(SDL_SavePNG(s.get(), output.string().c_str()), "Save screenshot");
+        auto output = options.screenshotPath;
+        if (rendered != 0) {
+            output.replace_extension();
+            output += "-" + std::to_string(rendered) + ".png";
+        }
+        require(SDL_SavePNG(s.get(), output.u8string().c_str()), "Save screenshot");
     }
 }
 

@@ -1,10 +1,8 @@
-#define _POSIX_C_SOURCE 200809L
 #include "SaveGame.h"
+#include "system/AtomicFile.h"
+#include <fstream>
 #include <assert.h>
 #include <string.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
 #ifdef __APPLE__
 #include <sys/xattr.h>
 #endif
@@ -38,26 +36,24 @@ int main(void) {
             assert(p.board[i].piece == loaded.board[i].piece);
             assert(p.board[i].side == loaded.board[i].side);
         }
-    char path[] = "/tmp/bc-save-check-XXXXXX";
-    int fd = mkstemp(path);
-    assert(fd >= 0);
-    close(fd);
+    const auto directory = createTemporaryDirectory("bc-save-check");
+    assert(!directory.empty());
+    const auto path = directory / std::filesystem::u8path(u8"saved game \u68cb");
+    assert(bool(std::ofstream(path, std::ios::binary).put('x')));
     assert(saveGame::write(path, &file));
 #ifdef __APPLE__
     /* DOLOAD filters for 'Game' at 0x9100; DOSAVE creates 'Game'/'IPBC'. */
     uint8_t finder_info[32];
-    assert(getxattr(path, "com.apple.FinderInfo", finder_info, sizeof finder_info, 0, 0) == 32);
+    assert(getxattr(path.c_str(), "com.apple.FinderInfo", finder_info, sizeof finder_info, 0, 0) == 32);
     assert(memcmp(finder_info, "GameIPBC", 8) == 0);
 #endif
     saveGame::BCSaveFile disk;
     assert(saveGame::read(path, &disk, &loaded, &decoded));
     assert(memcmp(&file, &disk, sizeof file) == 0);
-    FILE *extra = fopen(path, "ab");
-    assert(extra);
-    assert(fputc(0, extra) == 0);
-    assert(fclose(extra) == 0);
+    assert(bool(std::ofstream(path, std::ios::binary | std::ios::app).put('\0')));
     assert(!saveGame::read(path, &disk, &loaded, &decoded));
-    assert(unlink(path) == 0);
+    assert(std::filesystem::remove(path));
+    assert(std::filesystem::remove(directory));
     recoveredCore::Position before = loaded;
     assert(!saveGame::decode(&loaded, &decoded, file.bytes, 77));
     file.bytes[41] = 0x77;

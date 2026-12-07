@@ -1,15 +1,19 @@
 #include "ui/MacCursor.h"
+#ifdef _WIN32
+#include <SDL3/SDL_main.h>
+#endif
 #include <cassert>
 #include <fstream>
 #include <stdexcept>
+#include <vector>
 
 int main(int argc, char **argv) {
     assert(argc == 2);
     assert(SDL_Init(SDL_INIT_VIDEO));
     {
-        auto thinking = loadCursor(fs::path(argv[1]) / "assets/raw/CURS_400.bin");
-        auto checked = loadCursor(fs::path(argv[1]) / "assets/raw/CURS_401.bin");
-        auto watch = loadCursor(fs::path(argv[1]) / "assets/raw/System_CURS_4.bin");
+        auto thinking = loadCursor(fs::u8path(argv[1]) / "assets/raw/CURS_400.bin");
+        auto checked = loadCursor(fs::u8path(argv[1]) / "assets/raw/CURS_401.bin");
+        auto watch = loadCursor(fs::u8path(argv[1]) / "assets/raw/System_CURS_4.bin");
         assert(SDL_SetCursor(thinking.get()));
         assert(SDL_GetCursor() == thinking.get());
         assert(SDL_SetCursor(checked.get()));
@@ -62,4 +66,5 @@ int main(int argc, char **argv) {
     }
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
     SDL_Quit();
+    return 0;
 }

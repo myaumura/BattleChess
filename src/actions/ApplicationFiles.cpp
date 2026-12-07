@@ -1,4 +1,5 @@
 #include "core/ApplicationInternal.h"
+#include "system/AtomicFile.h"
 #include "util/PGNExport.h"
 #include "util/PGNImport.h"
 #include "Adjudication.h"
@@ -24,18 +25,19 @@ void Application::receiveFileResult(const FileResult &result) {
     }
     if (result.path.empty())
         return;
+    const auto path = fs::u8path(result.path);
     switch (result.operation) {
     case FileOperation::save:
-        saveGame(result.path);
+        saveGame(path);
         return;
     case FileOperation::exportPgn:
-        exportPgnFile(result.path);
+        exportPgnFile(path);
         return;
     case FileOperation::importPgn:
-        importPgnFile(result.path);
+        importPgnFile(path);
         return;
     case FileOperation::exportGif:
-        exportGifFile(result.path);
+        exportGifFile(path);
         return;
     case FileOperation::open:
         break;
@@ -43,7 +45,7 @@ void Application::receiveFileResult(const FileResult &result) {
     saveGame::BCSaveFile candidate{};
     recoveredCore::Position position{};
     saveGame::BCSaveSettings loaded{};
-    if (!saveGame::read(result.path.c_str(), &candidate, &position, &loaded)) {
+    if (!saveGame::read(path, &candidate, &position, &loaded)) {
         showAlert("Unable to open game.");
         return;
     }
@@ -73,7 +75,7 @@ void Application::receiveFileResult(const FileResult &result) {
     else
         ui.flat = loaded.board2d;
     animation.soundEnabled = loaded.sound;
-    savedGame.adopt(result.path, candidate);
+    savedGame.adopt(path, candidate);
     // GETSETTI (0x74b4) invokes SETLEVEL. Custom minutes are not stored in
     // the 78-byte file, so loading level 10 opens SETTIME again.
     if (loaded.level == 10)
@@ -143,13 +145,8 @@ void Application::exportPgnFile(fs::path path) {
     if (gameState.session.future.empty())
         tags.result = gameState.session.recordedResult;
     std::string pgn = PGNExport::serialize(gameState.session.past, gameState.session.game, tags);
-    fs::path temporary = path;
-    temporary += ".tmp";
-    std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-    bool written = !pgn.empty() && out && (out << pgn) && (out.close(), !out.fail());
-    std::error_code error;
-    if (!written || (fs::rename(temporary, path, error), error)) {
-        fs::remove(temporary, error);
+    AtomicFile replacement;
+    FILE *out = pgn.empty() ? nullptr : replacement.open(path);
+    if (!out || std::fwrite(pgn.data(), 1, pgn.size(), out) != pgn.size() || !replacement.commit())
         showAlert("Unable to export PGN.");
-    }
 }

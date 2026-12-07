@@ -191,7 +191,7 @@ int Application::exportGifFile(fs::path path) {
                 Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
                 require(bool(image), "Progress screenshot");
                 auto shot = options.screenshotPath.parent_path() / "gif-export-progress.png";
-                require(SDL_SavePNG(image.get(), shot.string().c_str()),
+                require(SDL_SavePNG(image.get(), shot.u8string().c_str()),
                         "Progress screenshot save");
                 gifProgressCaptured = true;
             }

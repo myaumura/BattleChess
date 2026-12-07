@@ -1,4 +1,7 @@
 #include "drawing/LaunchScreen.h"
+#ifdef _WIN32
+#include <SDL3/SDL_main.h>
+#endif
 #include <cassert>
 #include <cstring>
 
@@ -16,12 +19,12 @@ int main(int argc, char **argv) {
         SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
 
         const Uint64 started = SDL_GetTicks();
-        assert(showLaunchScreen(renderer.get(), fs::path(argv[1]) / "assets"));
+        assert(showLaunchScreen(renderer.get(), fs::u8path(argv[1]) / "assets"));
         assert(SDL_GetTicks() - started >= 1500);
 
         Surface source(
-            SDL_LoadPNG((fs::path(argv[1]) / "assets/external_graphics/screens/title.png")
-                            .string()
+            SDL_LoadPNG((fs::u8path(argv[1]) / "assets/external_graphics/screens/title.png")
+                            .u8string()
                             .c_str()),
             SDL_DestroySurface);
         assert(source);
@@ -46,7 +49,7 @@ int main(int argc, char **argv) {
             close.type = type;
             assert(SDL_PushEvent(&close));
             const Uint64 closing = SDL_GetTicks();
-            assert(!showLaunchScreen(renderer.get(), fs::path(argv[1]) / "assets"));
+            assert(!showLaunchScreen(renderer.get(), fs::u8path(argv[1]) / "assets"));
             assert(SDL_GetTicks() - closing < 500);
         }
         for (SDL_Keymod modifier : {SDL_KMOD_CTRL, SDL_KMOD_GUI}) {
@@ -56,9 +59,10 @@ int main(int argc, char **argv) {
             close.key.mod = modifier;
             assert(SDL_PushEvent(&close));
             const Uint64 closing = SDL_GetTicks();
-            assert(!showLaunchScreen(renderer.get(), fs::path(argv[1]) / "assets"));
+            assert(!showLaunchScreen(renderer.get(), fs::u8path(argv[1]) / "assets"));
             assert(SDL_GetTicks() - closing < 500);
         }
     }
     SDL_Quit();
+    return 0;
 }

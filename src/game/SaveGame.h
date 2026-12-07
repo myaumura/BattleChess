@@ -4,6 +4,7 @@
 #ifndef BC_SAVE_GAME_H
 #define BC_SAVE_GAME_H
 #include "RecoveredCore.h"
+#include <filesystem>
 
 namespace saveGame {
     constexpr int kFileSize = 78;
@@ -16,8 +17,8 @@ namespace saveGame {
     /* Encode updates known fields and preserves opaque bytes. Zero-init new files. */
     int encode(BCSaveFile *, const recoveredCore::Position *, const BCSaveSettings *);
     int decode(recoveredCore::Position *, BCSaveSettings *, const uint8_t *, size_t);
-    int read(const char *, BCSaveFile *, recoveredCore::Position *, BCSaveSettings *);
-    int write(const char *, const BCSaveFile *);
+    int read(const std::filesystem::path &, BCSaveFile *, recoveredCore::Position *, BCSaveSettings *);
+    int write(const std::filesystem::path &, const BCSaveFile *);
 } // namespace saveGame
 
 #endif

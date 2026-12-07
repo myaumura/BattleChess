@@ -2,7 +2,7 @@
 
 # BattleChess
 
-Unofficial C++ recompilation of Battle Chess for Macintosh (1991), originally written for Motorola 68k processors. Runs natively on modern macOS and Linux/Unix using SDL3. Original game data must be supplied separately.
+Unofficial C++ recompilation of Battle Chess for Macintosh (1991), originally written for Motorola 68k processors. Uses SDL3 on modern macOS and Linux/Unix, with an experimental Windows x64 build. Original game data must be supplied separately.
 
 The C++17 core translates recovered Macintosh move rules, opening-book traversal, evaluation, search, save format, and animation logic. The C++17 host replaces the Macintosh Toolbox with SDL3 and native file dialogs. This is a reverse-engineering project, not a clean-room implementation or an official release.
 
@@ -34,7 +34,7 @@ The Lichess images use simulated Board API events. The [build guide](docs/BUILD.
 
 ## Documentation
 
-- [Build on macOS and Linux](docs/BUILD.md): dependencies, core/app builds, release builds and troubleshooting.
+- [Build on macOS, Linux, and Windows](docs/BUILD.md): dependencies, core/app builds, release builds and troubleshooting.
 - [Code style](docs/CODE_STYLE.md): naming, filenames, namespace indentation and formatting commands.
 - [Roadmap and validation](docs/ROADMAP.md) covers original-game comparisons and the planned iPadOS and Windows ports.
 - [External game data](docs/DATA.md): required pack files and the boundary between source and original resources.
@@ -58,7 +58,7 @@ The script selects a core-only Debug build, compiles it, and runs the core tests
 
 The application additionally requires SDL3 3.4+ development files and an external prepared data pack. Original binaries, disk images, graphics, audio, fonts, and generated resource tables are excluded from this repository. Prepare the pack with [BattleChess-re-tools](https://github.com/myaumura/BattleChess-re-tools/blob/main/docs/PREPARE_DATA.md); see [the data contract](docs/DATA.md) for the required result.
 
-See [macOS and Linux build instructions](docs/BUILD.md) for dependency installation, custom SDL paths, release builds, and troubleshooting. These scripts do not download dependencies or game data.
+See [Build instructions](docs/BUILD.md) for dependency installation, custom SDL paths, release builds, and troubleshooting. These scripts do not download dependencies or game data.
 
 ```sh
 export BC_DATA_DIR=/absolute/path/to/prepared-data
@@ -68,7 +68,9 @@ export BC_DATA_DIR=/absolute/path/to/prepared-data
 
 Both scripts work from any directory. `run.sh` configures and builds the app before launching it, so changing the data pack also rebuilds its compiled catalogs. All tests in this repository are C++; Python is not required.
 
-Direct CMake use:
+For PowerShell and Visual Studio, see the [Windows x64 build steps](docs/BUILD.md#windows-x64).
+
+Direct CMake use on macOS and Linux:
 
 ```sh
 cmake -S . -B build -DBC_BUILD_APP=ON -DBC_DATA_DIR="$BC_DATA_DIR"
@@ -83,7 +85,7 @@ Add `-DCMAKE_PREFIX_PATH=/path/to/sdl3` when SDL is installed outside CMake's se
 
 Click a piece, then its destination. The menus provide new game, open/save, take back, replay, board setup, move suggestions, and player/view settings. Human White and Mac Black are the initial modes. Promotion presents the recovered piece choices after the pawn moves.
 
-Command/Ctrl+N, O, S, B, R, and Q access the corresponding menu actions. Command/Ctrl+F forces a computer move; Command/Ctrl+M suggests a move. Open menus with a click or by pressing, dragging and releasing. Escape dismisses a menu or selection. `--flat` starts with the flat board, and `--serial DEVICE` connects a POSIX serial device. `--help` lists application options.
+Command/Ctrl+N, O, S, B, R, and Q access the corresponding menu actions. Command/Ctrl+F forces a computer move; Command/Ctrl+M suggests a move. Open menus with a click or by pressing, dragging and releasing. Escape dismisses a menu or selection. `--flat` starts with the flat board, and `--serial DEVICE` connects a serial device on POSIX hosts. `--help` lists application options.
 
 Actions → Export PGN… (Command/Ctrl+E) writes the session's recorded moves. Games started from a custom position include a FEN tag. Actions → Import PGN… (Command/Ctrl+I) loads the first game's main line for Take Back and Replay. Actions → Export GIF… (Command/Ctrl+G) records the current session's move animations from the chosen side.
 

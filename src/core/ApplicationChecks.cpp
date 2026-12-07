@@ -1,4 +1,5 @@
 #include "core/ApplicationInternal.h"
+#include "system/AtomicFile.h"
 #include "features/lichess/LichessClient.h"
 #include "util/PGNImport.h"
 #include "Presentation.h"
@@ -10,14 +11,11 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
-#include <unistd.h>
 
 namespace {
     struct SmokeDirectory {
-        explicit SmokeDirectory(const char *prefix) {
-            auto pattern = (fs::temp_directory_path() / (std::string(prefix) + "-XXXXXX")).string();
-            require(mkdtemp(pattern.data()) != nullptr, "Smoke directory");
-            path = std::move(pattern);
+        explicit SmokeDirectory(const char *prefix) : path(createTemporaryDirectory(prefix)) {
+            require(!path.empty(), "Smoke directory");
         }
         ~SmokeDirectory() {
             std::error_code error;
@@ -77,7 +75,7 @@ namespace {
                 animation.draw();
                 Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
                 require(bool(image), "Animation screenshot");
-                require(SDL_SavePNG(image.get(), screenshotPath.string().c_str()),
+                require(SDL_SavePNG(image.get(), screenshotPath.u8string().c_str()),
                         "Animation screenshot save");
             }
         }
@@ -575,7 +573,7 @@ void Application::checkMovePanel() {
         Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
         require(bool(image), "Panel screenshot");
         auto path = options.screenshotPath.parent_path() / "both-boards-panel.png";
-        require(SDL_SavePNG(image.get(), path.string().c_str()), "Panel screenshot save");
+        require(SDL_SavePNG(image.get(), path.u8string().c_str()), "Panel screenshot save");
     }
 
     // Clicking a move jumps there through the ordinary history, and back again.
@@ -639,7 +637,7 @@ void Application::checkBoardAids() {
         Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
         require(bool(image), "Board aids screenshot");
         auto path = options.screenshotPath.parent_path() / name;
-        require(SDL_SavePNG(image.get(), path.string().c_str()), "Board aids screenshot save");
+        require(SDL_SavePNG(image.get(), path.u8string().c_str()), "Board aids screenshot save");
     };
     const bool savedFlat = ui.flat;
     if (!ui.showCoordinates || !ui.showCaptured)
@@ -996,7 +994,7 @@ void Application::checkIdleAnimations() {
         Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
         require(bool(image), "Idle screenshot");
         auto path = options.screenshotPath.parent_path() / "idle-animation.png";
-        require(SDL_SavePNG(image.get(), path.string().c_str()), "Idle screenshot save");
+        require(SDL_SavePNG(image.get(), path.u8string().c_str()), "Idle screenshot save");
     }
     // A clip ends on its own; the longest has 29 frames.
     idle.update(now + 30 * IdleAnimator::kFrameMilliseconds, true, display, 1);
@@ -1088,7 +1086,7 @@ void Application::checkLichess(const fs::path &directory) {
         Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
         require(bool(image), "Lichess screenshot");
         auto path = options.screenshotPath.parent_path() / name;
-        require(SDL_SavePNG(image.get(), path.string().c_str()), "Lichess screenshot save");
+        require(SDL_SavePNG(image.get(), path.u8string().c_str()), "Lichess screenshot save");
     };
     auto click = [&](int engineSquare) {
         int display = presentation::engineToDisplay(engineSquare), row = display / 8,
@@ -1441,7 +1439,7 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
     // A finished game loads at its final position without the resetting ending alert.
     writeText(directory / "mate.pgn",
               "[White \"Smoke\"]\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0\n");
-    receiveFileResult({FileOperation::importPgn, (directory / "mate.pgn").string(), {}});
+    receiveFileResult({FileOperation::importPgn, (directory / "mate.pgn").u8string(), {}});
     if (ui.alertId || gameState.session.past.size() != 7 || !gameState.session.endingAnnounced ||
         gameState.session.game.position.board[0x65].piece != 2 ||
         gameState.session.computerRequested)
@@ -1449,6 +1447,16 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
     finishTurn();
     if (ui.alertId)
         throw std::runtime_error("Imported finished game raised an ending alert");
+
+    const auto pgnPath = directory / fs::u8path(u8"game \u68cb.pgn");
+    auto otherFile = pgnPath;
+    otherFile += ".tmp";
+    writeText(pgnPath, "old PGN");
+    writeText(otherFile, "keep");
+    receiveFileResult({FileOperation::exportPgn, pgnPath.u8string(), {}});
+    if (ui.alertId || std::ifstream(pgnPath).get() != '[' ||
+        std::ifstream(otherFile).get() != 'k')
+        throw std::runtime_error("PGN replacement clobbered an unrelated temporary file");
 
     // Export the 3D view from a flat live board, including capture and mate.
     fs::path gifPath = directory / "mate.gif";
@@ -1518,7 +1526,7 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
         Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
         require(bool(image), "GIF side prompt screenshot");
         auto shot = options.screenshotPath.parent_path() / "gif-side-prompt.png";
-        require(SDL_SavePNG(image.get(), shot.string().c_str()), "GIF side prompt save");
+        require(SDL_SavePNG(image.get(), shot.u8string().c_str()), "GIF side prompt save");
     }
     handlePointerPress(0, 30); // Outside the buttons: nothing happens.
     handlePointerRelease(0, 30);
@@ -1578,7 +1586,7 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
 
     // A bad file reports the move and leaves the current game alone.
     writeText(directory / "bad.pgn", "1. e4 e5 2. Ke3 *\n");
-    receiveFileResult({FileOperation::importPgn, (directory / "bad.pgn").string(), {}});
+    receiveFileResult({FileOperation::importPgn, (directory / "bad.pgn").u8string(), {}});
     if (!ui.alertId || ui.message != "Unable to import PGN. Illegal move: 2. Ke3" ||
         gameState.session.past.size() != 7)
         throw std::runtime_error("Invalid PGN was not rejected");
@@ -1658,7 +1666,7 @@ void Application::checkMenuTracking() {
             Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
             require(bool(image), "Speed submenu screenshot");
             auto path = options.screenshotPath.parent_path() / "animation-speed-menu.png";
-            require(SDL_SavePNG(image.get(), path.string().c_str()),
+            require(SDL_SavePNG(image.get(), path.u8string().c_str()),
                     "Speed submenu screenshot save");
         }
         handlePointerPress(x, y);
@@ -1775,23 +1783,24 @@ void Application::checkSavedGameDialogs(const fs::path &temporary) {
     gameState.session.click(36);
     syncAnimation();
     animation.finishImmediately();
-    receiveFileResult({FileOperation::save, (temporary / "game").string(), {}});
+    const auto newSave = temporary / fs::u8path(u8"saved game \u68cb");
+    receiveFileResult({FileOperation::save, newSave.u8string(), {}});
     assert(!ui.alertId && fs::file_size(savedGame.path()) == 78);
     auto path = savedGame.path();
     require(bool(std::fstream(path, std::ios::in | std::ios::out | std::ios::binary).put('X')),
             "Set an opaque byte in the saved game");
     checkNewGameConfirmation();
     assert(savedGame.path().empty());
-    receiveFileResult({FileOperation::open, path.string(), {}});
+    receiveFileResult({FileOperation::open, path.u8string(), {}});
     assert(!ui.alertId && gameState.session.game.position.board[0x34].piece == 6 &&
            gameState.session.past.empty());
-    receiveFileResult({FileOperation::save, (path / "unwritable").string(), {}});
+    receiveFileResult({FileOperation::save, (path / "unwritable").u8string(), {}});
     assert(ui.alertId == 406 && savedGame.path() == path);
     dismissAlert(1);
     saveGame(path);
     assert(!ui.alertId && std::ifstream(path, std::ios::binary).get() == 'X');
     auto before = gameState.session.game.position;
-    receiveFileResult({FileOperation::open, (temporary / "missing").string(), {}});
+    receiveFileResult({FileOperation::open, (temporary / "missing").u8string(), {}});
     assert(ui.alertId == 406 && savedGame.path() == path &&
            gameState.session.game.position.board[0x34].piece == before.board[0x34].piece);
     dismissAlert(1);
@@ -1960,7 +1969,7 @@ void Application::checkThinkingTime() {
         fs::temp_directory_path() / ("battlechess-time-" + std::to_string(SDL_GetTicksNS()));
     saveGame(temporary);
     performMenuAction(3, 2);
-    receiveFileResult({FileOperation::open, temporary.string(), {}});
+    receiveFileResult({FileOperation::open, temporary.u8string(), {}});
     std::error_code error;
     fs::remove(temporary, error);
     savedGame.reset();
@@ -1992,7 +2001,7 @@ void Application::checkLoadedPlayerModes() {
         fs::temp_directory_path() / ("battlechess-human-" + std::to_string(SDL_GetTicksNS()));
     saveGame(humanSave);
     performMenuAction(2, 3);
-    receiveFileResult({FileOperation::open, humanSave.string(), {}});
+    receiveFileResult({FileOperation::open, humanSave.u8string(), {}});
     std::error_code humanSaveError;
     fs::remove(humanSave, humanSaveError);
     savedGame.reset();
@@ -2003,7 +2012,7 @@ void Application::checkLoadedPlayerModes() {
         fs::temp_directory_path() / ("battlechess-computer-" + std::to_string(SDL_GetTicksNS()));
     saveGame(computerSave);
     performMenuAction(2, 2);
-    receiveFileResult({FileOperation::open, computerSave.string(), {}});
+    receiveFileResult({FileOperation::open, computerSave.u8string(), {}});
     std::error_code computerSaveError;
     fs::remove(computerSave, computerSaveError);
     savedGame.reset();

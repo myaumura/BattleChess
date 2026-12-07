@@ -104,7 +104,7 @@ void Application::openFileDialog(FileOperation operation) {
         suggestion.replace_extension(operation == FileOperation::exportPgn ? ".pgn" : ".gif");
     }
     ui.fileWaiting = true;
-    showFileDialog(window, operation, suggestion.string());
+    showFileDialog(window, operation, suggestion.u8string());
 }
 
 /* Native resource adapter; no original entry point. Resolve PICT 400..403 for

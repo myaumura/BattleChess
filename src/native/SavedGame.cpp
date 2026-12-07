@@ -7,7 +7,7 @@ bool SavedGame::save(std::filesystem::path path, const recoveredCore::Position &
                      const saveGame::BCSaveSettings &settings) {
     saveGame::BCSaveFile candidate = preservedFile;
     if (!saveGame::encode(&candidate, &position, &settings) ||
-        !saveGame::write(path.string().c_str(), &candidate))
+        !saveGame::write(path, &candidate))
         return false;
     adopt(std::move(path), candidate);
     return true;

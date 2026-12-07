@@ -15,9 +15,9 @@ int runApplication(int argc, char **argv) {
         std::string a = argv[i];
         if ((a == "--data" || a == "--screenshot") && i + 1 < argc) {
             if (a == "--data")
-                options.data = argv[++i];
+                options.data = fs::u8path(argv[++i]);
             else
-                options.screenshotPath = argv[++i];
+                options.screenshotPath = fs::u8path(argv[++i]);
         } else if (a == "--serial" && i + 1 < argc)
             options.serialPath = argv[++i];
         else if (a == "--animation-check")
@@ -37,9 +37,17 @@ int runApplication(int argc, char **argv) {
         else if (a == "--rotate-3d")
             options.rotate3D = true;
         else if (a == "--help") {
-            std::cout << "--data PATH [--flat] [--both] [--rotate-3d] [--smoke] [--check-assets] "
-                         "[--screenshot "
-                         "FILE] [--serial DEVICE]\nClick a piece, then its destination. File / New "
+#ifdef _WIN32
+            std::cout << "[--data PATH] ";
+#else
+            std::cout << "--data PATH ";
+#endif
+            std::cout << "[--flat] [--both] [--rotate-3d] [--smoke] [--check-assets] "
+                         "[--screenshot FILE]"
+#ifndef _WIN32
+                         " [--serial DEVICE]"
+#endif
+                         "\nClick a piece, then its destination. File / New "
                          "Game; Move / Take "
                          "Back, Replay, Force Move or Suggest Move.\nOriginal computer search; "
                          "Human White and Mac Black by default.\n";
@@ -47,8 +55,18 @@ int runApplication(int argc, char **argv) {
         } else
             throw std::runtime_error("Unknown argument: " + a);
     }
+    const char *base = SDL_GetBasePath();
+#ifdef _WIN32
+    if (!options.serialPath.empty() || options.modemCheck || options.modemQuitWindow)
+        throw std::runtime_error("Serial modem play requires a POSIX host");
+    if (options.data.empty() && base) {
+        const auto bundledData = fs::u8path(base) / "data";
+        if (fs::is_directory(bundledData))
+            options.data = bundledData;
+    }
+#endif
     if (options.data.empty())
-        throw std::runtime_error("Use run.sh with BC_DATA_DIR or --data PATH");
+        throw std::runtime_error("Specify the prepared data directory with --data PATH");
     const fs::path assets = options.data / "assets";
     require(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO), "SDL initialization");
     struct Quit {
@@ -70,8 +88,8 @@ int runApplication(int argc, char **argv) {
         SDL_DestroyWindow);
     require(bool(window), "Window");
     // Native window metadata; no original address. Use the project's original knight artwork.
-    if (const char *base = SDL_GetBasePath()) {
-        Surface icon(SDL_LoadPNG((fs::path(base) / "battlechess-icon.png").string().c_str()),
+    if (base) {
+        Surface icon(SDL_LoadPNG((fs::u8path(base) / "battlechess-icon.png").u8string().c_str()),
                      SDL_DestroySurface);
         if (icon)
             SDL_SetWindowIcon(window.get(), icon.get());

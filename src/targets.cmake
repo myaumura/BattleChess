@@ -15,6 +15,7 @@ target_link_libraries(pgn_export PUBLIC recovered_core)
 
 add_library(gif_writer STATIC src/util/GIFWriter.cpp)
 target_include_directories(gif_writer PUBLIC src)
+target_link_libraries(gif_writer PUBLIC native_files)
 
 add_library(lichess_protocol STATIC
     src/features/lichess/LichessProtocol.cpp

@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.20)
 project(BattleChessRecompilation LANGUAGES CXX)
 
 include(config/build.cmake)
+
+add_library(native_files STATIC src/system/AtomicFile.cpp)
+target_include_directories(native_files PUBLIC src)
+
 include(src/game/targets.cmake)
 
 include(CTest)
@@ -63,6 +67,18 @@ if(BC_BUILD_APP)
         endif()
     endif()
     configure_file(resources/icon.png "${CMAKE_CURRENT_BINARY_DIR}/battlechess-icon.png" COPYONLY)
+    if(WIN32)
+        foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+            configure_file(resources/icon.png
+                "${CMAKE_CURRENT_BINARY_DIR}/${config}/battlechess-icon.png" COPYONLY)
+        endforeach()
+        if(TARGET SDL3::SDL3-shared)
+            add_custom_command(TARGET battlechess POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:battlechess>"
+                VERBATIM)
+        endif()
+    endif()
 endif()
 
 if(BUILD_TESTING)

@@ -3,7 +3,7 @@ target_link_libraries(setup_board_check PRIVATE recovered_core)
 add_test(NAME setup_board_recovery COMMAND setup_board_check)
 
 add_executable(save_game_check tests/game/SaveGameCheck.cpp)
-target_link_libraries(save_game_check PRIVATE recovered_core)
+target_link_libraries(save_game_check PRIVATE recovered_core native_files)
 add_test(NAME save_game_recovery COMMAND save_game_check)
 
 add_executable(search_moves_check tests/game/SearchMovesCheck.cpp)
@@ -30,13 +30,15 @@ add_executable(adjudication_check tests/game/AdjudicationCheck.cpp)
 target_link_libraries(adjudication_check PRIVATE recovered_core)
 add_test(NAME adjudication_recovery COMMAND adjudication_check)
 
-add_executable(modem_session_test tests/management/ModemSessionTest.cpp)
-target_compile_definitions(modem_session_test PRIVATE
-    _XOPEN_SOURCE=600
-    _DEFAULT_SOURCE
-)
-target_link_libraries(modem_session_test PRIVATE recovered_core)
-add_test(NAME modem_session_recovery COMMAND modem_session_test)
+if(NOT WIN32)
+    add_executable(modem_session_test tests/management/ModemSessionTest.cpp)
+    target_compile_definitions(modem_session_test PRIVATE
+        _XOPEN_SOURCE=600
+        _DEFAULT_SOURCE
+    )
+    target_link_libraries(modem_session_test PRIVATE recovered_core)
+    add_test(NAME modem_session_recovery COMMAND modem_session_test)
+endif()
 
 add_executable(modem_protocol_test tests/management/ModemProtocolTest.cpp)
 target_link_libraries(modem_protocol_test PRIVATE recovered_core)
@@ -46,7 +48,7 @@ add_executable(lichess_protocol_check tests/management/LichessProtocolCheck.cpp)
 target_link_libraries(lichess_protocol_check PRIVATE lichess_protocol)
 add_test(NAME lichess_protocol COMMAND lichess_protocol_check)
 
-if(TARGET lichess_client)
+if(TARGET lichess_client AND NOT WIN32)
     add_executable(lichess_client_check tests/management/LichessClientCheck.cpp)
     target_link_libraries(lichess_client_check PRIVATE lichess_client)
     add_test(NAME lichess_client COMMAND lichess_client_check)
@@ -99,6 +101,9 @@ if(BC_BUILD_APP)
 
     add_executable(book_check tests/game/BookCheck.cpp)
     target_link_libraries(book_check PRIVATE recovered_core)
+    if(MINGW)
+        target_link_options(book_check PRIVATE -municode)
+    endif()
     add_test(NAME original_book COMMAND book_check "${BC_DATA_DIR}/opening_book.bin")
 
     add_executable(resource_dialog_check tests/ui/resource_dialog_check.cpp)

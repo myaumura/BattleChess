@@ -1,4 +1,7 @@
 #include "core/Application.h"
+#ifdef _WIN32
+#include <SDL3/SDL_main.h>
+#endif
 #include <exception>
 #include <iostream>
 

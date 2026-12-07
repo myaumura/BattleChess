@@ -1,4 +1,4 @@
-# Building on macOS and Linux
+# Building BattleChess
 
 Run the project commands below from the repository root. `tools/build.sh` and `tools/run.sh` also work when called by absolute path from another directory.
 
@@ -6,7 +6,7 @@ Run the project commands below from the repository root. `tools/build.sh` and `t
 
 | Build | Requirements |
 |---|---|
-| Core and core tests | C++17 compiler, CMake 3.20+, POSIX system |
+| Core and core tests | C++17 compiler, CMake 3.20+ |
 | Playable application | Core requirements, SDL3 3.4+ development files, prepared external game data, desktop video/audio environment |
 | Lichess online play | Optional libcurl development files. Pass `-DBC_LICHESS=OFF` for a build without online play. |
 
@@ -58,6 +58,25 @@ pkg-config --atleast-version=3.4.0 sdl3
 The last command must succeed. Package availability and versions depend on the distribution release. If the available package is older or missing, install SDL3 3.4+ development files separately and use [a custom SDL installation](#custom-sdl-installation). The project does not build SDL itself.
 
 Then follow the application commands below. Interactive play needs a desktop session with a working SDL video backend. A headless test pass does not verify desktop interaction or audible sound.
+
+## Windows x64
+
+Install Visual Studio 2022 Build Tools with **Desktop development with C++** and CMake. For the app, extract the x64-compatible [SDL3 VC development archive](https://github.com/libsdl-org/SDL/releases) (3.4 or newer) and prepare an external data pack. From PowerShell, set the two paths and run:
+
+```powershell
+$Data = "C:/Games/Battle Chess Data"
+$Sdl = "C:/Libraries/SDL3"
+cmake -S . -B build-windows -G "Visual Studio 17 2022" -A x64 -DBC_BUILD_APP=ON -DBC_LICHESS=OFF "-DBC_DATA_DIR=$Data" "-DCMAKE_PREFIX_PATH=$Sdl"
+cmake --build build-windows --config Release --parallel
+ctest --test-dir build-windows -C Release --output-on-failure
+.\build-windows\Release\battlechess.exe --data "$Data"
+```
+
+Set `$Sdl` to the SDL package root containing the CMake configuration. For a core-only build, omit `BC_BUILD_APP`, `BC_DATA_DIR`, and the SDL prefix. CMake copies the shared SDL DLL and window icon beside the app. Keep them alongside the executable if you move it.
+
+To launch without arguments, place the matching runtime data in a `data` folder next to `battlechess.exe` and double-click the executable. Use `--data PATH` to select a different location.
+
+The first Windows build targets local and computer play. Serial modem play and its pseudo-terminal test require POSIX. The optional libcurl client still builds when available, but its POSIX loopback test is skipped on Windows.
 
 ## Build and run the application
 
@@ -124,7 +143,7 @@ Enable AddressSanitizer and UndefinedBehaviorSanitizer with Clang or GCC:
 ./tools/build.sh -DBC_BUILD_APP=ON -DBC_DATA_DIR="$BC_DATA_DIR" -DBC_SANITIZE=ON
 ```
 
-The core registers 22 C++ tests. The SDL app build registers 30. A build without libcurl or with `BC_LICHESS=OFF` drops the loopback client check. Python-based host/recovery checks are kept in the separate reverse workspace. The app's automated SDL checks use dummy video/audio drivers; CTest sets them automatically. Run those checks with `ctest --test-dir build --output-on-failure` after building the app.
+POSIX builds register up to 22 core or 30 app tests. Windows builds register 20 core or 28 app tests. A POSIX build without libcurl or with `BC_LICHESS=OFF` drops the loopback client check. Python-based host/recovery checks are kept in the separate reverse workspace. The app's automated SDL checks use dummy video/audio drivers; CTest sets them automatically. Run those checks with `ctest --test-dir build --output-on-failure` after building the app.
 
 Standalone C++ checks are grouped under `tests/game`, `tests/drawing`, `tests/management`, `tests/ui`, and `tests/util`. [CTest registrations](../tests/targets.cmake)
 

@@ -1,10 +1,7 @@
 #include "util/GIFWriter.h"
 #include <algorithm>
 #include <array>
-#include <cstdlib>
 #include <stdexcept>
-#include <utility>
-#include <unistd.h>
 
 namespace {
     constexpr int kMinCodeSize = 8;
@@ -121,29 +118,12 @@ namespace {
     };
 } // namespace
 
-GIFWriter::~GIFWriter() {
-    if (out)
-        std::fclose(out);
-    if (!temporary.empty())
-        std::remove(temporary.c_str());
-}
-
 bool GIFWriter::open(const std::filesystem::path &path, int frameWidth, int frameHeight) {
-    if (out || !temporary.empty() || frameWidth < 1 || frameHeight < 1 ||
-        frameWidth > 65535 || frameHeight > 65535)
+    if (out || frameWidth < 1 || frameHeight < 1 || frameWidth > 65535 || frameHeight > 65535)
         return false;
-    destination = path.string();
-    auto name = (path.parent_path() / ".battlechess-gif-XXXXXX").string();
-    const int fd = mkstemp(name.data());
-    if (fd < 0)
+    out = replacement.open(path);
+    if (!out)
         return false;
-    out = fdopen(fd, "wb");
-    if (!out) {
-        ::close(fd);
-        std::remove(name.c_str());
-        return false;
-    }
-    temporary = std::move(name);
     width = frameWidth;
     height = frameHeight;
     written = 0;
@@ -258,11 +238,6 @@ bool GIFWriter::close() {
         return false;
     writePendingFrame();
     std::fputc(0x3b, out);
-    const bool wrote = !std::ferror(out);
-    const bool closed = std::fclose(out) == 0;
     out = nullptr;
-    if (!wrote || !closed || std::rename(temporary.c_str(), destination.c_str()) != 0)
-        return false;
-    temporary.clear();
-    return true;
+    return replacement.commit();
 }

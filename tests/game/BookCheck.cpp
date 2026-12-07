@@ -4,9 +4,15 @@
 #include <string.h>
 
 // Native validation (no original entrypoint): Run the book check regression assertions.
+#ifdef _WIN32
+int wmain(int argc, wchar_t **argv) {
+    assert(argc == 2);
+    FILE *f = _wfopen(argv[1], L"rb");
+#else
 int main(int argc, char **argv) {
     assert(argc == 2);
     FILE *f = fopen(argv[1], "rb");
+#endif
     assert(f);
     uint8_t book[32000];
     assert(fread(book, 1, sizeof book, f) == sizeof book);
@@ -41,4 +47,5 @@ int main(int argc, char **argv) {
     history[0] = 1;
     assert(!openingBook::move(book, sizeof book, history, 1, &state, &ordinal));
     puts("Original book traversal, weighting, RNG, and bounds checks passed.");
+    return 0;
 }

@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -175,7 +174,7 @@ namespace {
     }
 
     void checkAtomicOutput(const fs::path &directory) {
-        const auto path = directory / "atomic.gif";
+        const auto path = directory / fs::u8path(u8"atomic \u68cb.gif");
         std::ofstream(path, std::ios::binary) << "existing";
         {
             GIFWriter writer;
@@ -228,9 +227,8 @@ namespace {
 } // namespace
 
 int main() {
-    std::string temporary = (fs::temp_directory_path() / "battlechess-gif-check-XXXXXX").string();
-    assert(mkdtemp(temporary.data()));
-    const fs::path directory = temporary;
+    const auto directory = createTemporaryDirectory("battlechess-gif-check");
+    assert(!directory.empty());
     checkAtomicOutput(directory);
     checkRoundTripAndMerging(directory / "round-trip.gif");
     checkUnchangedImageKeepsDelay(directory / "long-delay.gif");

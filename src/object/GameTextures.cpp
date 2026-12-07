@@ -13,7 +13,7 @@ namespace {
                                            const OriginalShape *table, int count) {
         std::ifstream in(path, std::ios::binary);
         if (!in)
-            throw std::runtime_error("Missing " + path.string());
+            throw std::runtime_error("Missing " + path.u8string());
         std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), {});
         std::vector<Texture> textures;
         for (int side = 0; side < 2; ++side)

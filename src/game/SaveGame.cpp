@@ -1,13 +1,9 @@
 // Native file adapter for the recovered Macintosh Battle Chess save format.
 // Encode and decode the original 78-byte save format and handle native file I/O.
 
-#define _POSIX_C_SOURCE 200809L
 #include "SaveGame.h"
 #include "SetupBoard.h"
-#include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
-#include <string.h>
+#include "system/AtomicFile.h"
 #ifdef __APPLE__
 #include <sys/xattr.h>
 #endif
@@ -54,11 +50,15 @@ namespace saveGame {
 
     /* Native helper (no direct original address).
      * Purpose: Read exactly one original 78-byte save and commit only validated output. */
-    int read(const char *path, BCSaveFile *file, recoveredCore::Position *position,
+    int read(const std::filesystem::path &path, BCSaveFile *file, recoveredCore::Position *position,
              BCSaveSettings *s) {
-        if (!path || !file)
+        if (path.empty() || !file)
             return 0;
-        FILE *input = fopen(path, "rb");
+#ifdef _WIN32
+        FILE *input = _wfopen(path.c_str(), L"rb");
+#else
+        FILE *input = fopen(path.c_str(), "rb");
+#endif
         if (!input)
             return 0;
         BCSaveFile candidate;
@@ -76,34 +76,20 @@ namespace saveGame {
      * Purpose: Write a temporary data fork and rename after successful close to preserve existing
      * saves. On macOS retain DOSAVE's 'Game'/'IPBC' identity (0x929c..0x92a8),
      * required by DOLOAD's file-type filter at 0x9100. */
-    int write(const char *path, const BCSaveFile *file) {
-        if (!path || !file)
+    int write(const std::filesystem::path &path, const BCSaveFile *file) {
+        if (!file)
             return 0;
-        size_t length = strlen(path);
-        char *temporary = static_cast<char *>(malloc(length + sizeof ".XXXXXX"));
-        if (!temporary)
+        AtomicFile replacement;
+        FILE *output = replacement.open(path);
+        if (!output)
             return 0;
-        memcpy(temporary, path, length);
-        memcpy(temporary + length, ".XXXXXX", sizeof ".XXXXXX");
-        int fd = mkstemp(temporary);
-        FILE *output = fd < 0 ? nullptr : fdopen(fd, "wb");
-        int ok = 0;
-        if (output) {
-            int metadataOk = 1;
 #ifdef __APPLE__
-            const uint8_t finderInfo[32] = {'G', 'a', 'm', 'e', 'I', 'P', 'B', 'C'};
-            metadataOk =
-                fsetxattr(fd, "com.apple.FinderInfo", finderInfo, sizeof finderInfo, 0, 0) == 0;
+        const uint8_t finderInfo[32] = {'G', 'a', 'm', 'e', 'I', 'P', 'B', 'C'};
+        if (fsetxattr(fileno(output), "com.apple.FinderInfo", finderInfo, sizeof finderInfo, 0, 0))
+            return 0;
 #endif
-            size_t n = metadataOk ? fwrite(file->bytes, 1, sizeof file->bytes, output) : 0;
-            int closed = fclose(output);
-            ok = n == sizeof file->bytes && closed == 0 && rename(temporary, path) == 0;
-        } else if (fd >= 0)
-            close(fd);
-        if (!ok)
-            unlink(temporary);
-        free(temporary);
-        return ok;
+        return fwrite(file->bytes, 1, sizeof file->bytes, output) == sizeof file->bytes &&
+               replacement.commit();
     }
 
 } // namespace saveGame

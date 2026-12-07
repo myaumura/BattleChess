@@ -1,10 +1,10 @@
 #ifndef BC_GIF_WRITER_H
 #define BC_GIF_WRITER_H
 
+#include "system/AtomicFile.h"
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
-#include <string>
 #include <vector>
 
 /* Native animated GIF89a encoder; no original entry point. Frames are 8-bit grayscale.
@@ -13,7 +13,6 @@
 class GIFWriter {
   public:
     GIFWriter() = default;
-    ~GIFWriter();
     GIFWriter(const GIFWriter &) = delete;
     GIFWriter &operator=(const GIFWriter &) = delete;
 
@@ -38,7 +37,7 @@ class GIFWriter {
     };
 
     std::FILE *out = nullptr;
-    std::string destination, temporary;
+    AtomicFile replacement;
     int width = 0, height = 0, written = 0;
     std::vector<uint8_t> previous, pending;
     int pendingDelay = 0;

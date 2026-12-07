@@ -36,7 +36,8 @@ Original graphics, sound, fonts, resource tables, archives and disk images are n
 | macOS application | 30/30 CTest checks with ASan/UBSan on 2026-12-07, including the loopback client and headless smoke with the external data pack. Actual-host serial checks are retained in the reverse workspace. | Interactive desktop, file-picker, audio and original-runtime checks |
 | Linux | Earlier recovery milestone passed 29 tests, X11/Xvfb smoke and 113 animation scenarios on 2026-10-02 with Ubuntu, GCC and SDL3 | Repeat against the current root layout and external-data build; historical test counts include recovery checks now kept separately |
 | Other Unix systems | POSIX-oriented source and CMake setup are present | No current execution result recorded |
-| iPadOS and Windows | Planned | Native build, packaging and target-device checks |
+| Windows x64 | MinGW-w64 Release builds passed 20/20 core and 28/28 app checks under Wine 10.0, including headless smoke with external data and Unicode save/export paths. | Native MSVC build, interactive Windows checks, and optional online play |
+| iPadOS | Planned | Native build, packaging and target-device checks |
 | Original Macintosh game | A fresh native opening-board capture matched 163,370 visible content pixels of the saved Macintosh frame at 2× on 2026-12-07, excluding the original cursor. | [Original gameplay and interoperability checks](#comparison-with-the-original) |
 
 Original resources and detailed recovery captures/logs remain in the separate reverse-engineering workspace.
@@ -73,9 +74,9 @@ Build the core and app from the current checkout, run CTest with the external pa
 
 ### Windows port
 
-- Build x64 with CMake, MSVC and SDL3. Check SDL entry-point and DLL handling. Run the core tests and launch with an external data pack. [SDL Windows integration](https://wiki.libsdl.org/SDL3/README-windows)
-- Port POSIX temporary-file handling used by saves, PGN/GIF export and checks. Preserve atomic destination replacement and exercise paths with spaces and non-ASCII characters. Start with local play and isolate the `termios` modem backend behind the existing host boundary before wiring a Windows serial backend.
-- Run CTest and verify a local game, dialogs, sound, high-DPI resizing, full screen and save/reopen on Windows. Validate optional libcurl play and Windows serial support as separate follow-up milestones.
+- Build the CMake/SDL3 app with MSVC on a Windows machine and run CTest against an external data pack.
+- Verify a local game, file dialogs, audio, high-DPI resizing, full screen and save/reopen on Windows.
+- Validate optional libcurl play and implement a Windows COM serial backend in separate milestones.
 
 ## Online validation
 
