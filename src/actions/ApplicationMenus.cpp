@@ -218,7 +218,7 @@ void Application::performMenuAction(int m, int item) {
             ui.textDialog.text.clear();
             ui.textDialog.cursor = ui.textDialog.anchor = 0;
             ui.textDialog.open = true;
-            require(SDL_StartTextInput(window), "Start modem input");
+            require(window.startTextInput(), "Start modem input");
         }
         if (item == 1)
             modem.hangUp();
@@ -283,7 +283,7 @@ const char *Application::menuLabel(int menu, int item, const char *label) const 
     if (menu == kLichessMenu)
         return lichessMenuLabel(item);
     if (menu == kViewMenu && item == kFullScreenItem)
-        return fullscreen() ? "Exit Full Screen" : "Enter Full Screen";
+        return window.fullscreen() ? "Exit Full Screen" : "Enter Full Screen";
     return label;
 }
 

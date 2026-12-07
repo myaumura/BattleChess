@@ -850,7 +850,7 @@ void Application::openLichessPrompt(int kind) {
     ui.textDialog.text.clear();
     ui.textDialog.cursor = ui.textDialog.anchor = 0;
     ui.textDialog.open = true;
-    require(SDL_StartTextInput(window), "Start Lichess input");
+    require(window.startTextInput(), "Start Lichess input");
 }
 
 void Application::renderLichessPrompt() {
@@ -899,7 +899,7 @@ void Application::lichessPromptRelease(int x, int y) {
         acceptLichessPrompt();
     } else if (inside(cancelButton(box), x, y)) {
         ui.textDialog.open = false;
-        require(SDL_StopTextInput(window), "Stop Lichess input");
+        require(window.stopTextInput(), "Stop Lichess input");
     }
 }
 
@@ -907,7 +907,7 @@ void Application::acceptLichessPrompt() {
     std::string text = ui.textDialog.text;
     int kind = ui.textDialog.resourceId;
     ui.textDialog.open = false;
-    require(SDL_StopTextInput(window), "Stop Lichess input");
+    require(window.stopTextInput(), "Stop Lichess input");
     if (text.empty())
         return;
     if (kind == kTokenPrompt)

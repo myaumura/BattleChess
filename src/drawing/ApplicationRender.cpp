@@ -1,18 +1,12 @@
 #include "core/ApplicationInternal.h"
 #include "drawing/HintOutline.h"
 
-bool Application::fullscreen() const {
-    return SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN;
-}
-
-/* Native window adapter; no original entry point. Toggle borderless desktop full screen. */
 void Application::toggleFullscreen() {
-    bool on = !fullscreen();
-    if (!SDL_SetWindowFullscreen(window, on)) {
+    bool on = !window.fullscreen();
+    if (!window.setFullscreen(on)) {
         showAlert("Unable to change full screen mode.");
         return;
     }
-    SDL_SyncWindow(window);
     applyLayout(!on);
 }
 
@@ -24,18 +18,16 @@ void Application::applyLayout(bool resizeWindow) {
         SDL_Rect usable;
         if (!resizeWindow)
             boardLayout.fitZoom(outputWidth, outputHeight, 1e9);
-        else if (SDL_DisplayID display = SDL_GetDisplayForWindow(window);
-                 !fullscreen() && display && SDL_GetDisplayUsableBounds(display, &usable))
+        else if (!window.fullscreen() && window.usableDisplayBounds(usable))
             boardLayout.fitZoom(usable.w, usable.h, 2);
         else
             boardLayout.fitZoom(0, 0, 2);
     }
-    if (resizeWindow && !fullscreen()) {
+    if (resizeWindow && !window.fullscreen()) {
         SDL_Rect usable;
-        SDL_DisplayID display = SDL_GetDisplayForWindow(window);
         const auto size = boardLayout.windowSize(
-            display && SDL_GetDisplayUsableBounds(display, &usable) ? &usable : nullptr);
-        SDL_SetWindowSize(window, size.x, size.y);
+            window.usableDisplayBounds(usable) ? &usable : nullptr);
+        window.resize(size.x, size.y);
         require(SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight), "Output size");
     }
     if (outputWidth <= 0 || outputHeight <= 0)

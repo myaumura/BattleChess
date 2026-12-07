@@ -18,6 +18,14 @@ if(BC_BUILD_APP)
         src/main.cpp
         src/core/Application.cpp
         src/core/ApplicationChecks.cpp
+        src/core/ApplicationWindow.cpp
+        src/core/checks/AnimationChecks.cpp
+        src/core/checks/BoardChecks.cpp
+        src/core/checks/FileChecks.cpp
+        src/core/checks/GameChecks.cpp
+        src/core/checks/InputChecks.cpp
+        src/core/checks/LichessChecks.cpp
+        src/core/checks/ModemChecks.cpp
         src/actions/ApplicationFiles.cpp
         src/game/ApplicationGame.cpp
         src/entity/GameSession.cpp

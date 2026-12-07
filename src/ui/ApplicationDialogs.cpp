@@ -20,7 +20,7 @@ void Application::openTimeDialog() {
     ui.textDialog.text = std::to_string(timeControl::dialogMinutes(&gameState.thinkingTime));
     ui.textDialog.selectAll();
     ui.textDialog.open = true;
-    require(SDL_StartTextInput(window), "Start time input");
+    require(window.startTextInput(), "Start time input");
 }
 /* Native dialog completion for SETTIME (0x381e) / SETLEVEL (0x6838).
  * The original dialog has OK only; clamp numeric input before storing seconds. */
@@ -40,14 +40,14 @@ void Application::acceptTextDialog() {
                                : ui.textDialog.text + std::string("\0\r", 2));
         }
         ui.textDialog.open = false;
-        require(SDL_StopTextInput(window), "Stop modem input");
+        require(window.stopTextInput(), "Stop modem input");
         return;
     }
     long long minutes = std::strtoll(ui.textDialog.text.c_str(), nullptr, 10);
     timeControl::setMinutes(&gameState.thinkingTime, int32_t(std::clamp(minutes, -1LL, 10001LL)));
     gameState.settings.level = gameState.thinkingTime.level;
     ui.textDialog.open = false;
-    require(SDL_StopTextInput(window), "Stop time input");
+    require(window.stopTextInput(), "Stop time input");
 }
 
 /* Native dialog command adapter for SETTIME 0x381e / SETLEVEL 0x6838.
@@ -57,7 +57,7 @@ void Application::handleTextKey(SDL_Keycode key, SDL_Keymod modifiers) {
         acceptTextDialog();
     } else if (key == SDLK_ESCAPE && ui.textDialog.resourceId >= kTokenPrompt) {
         ui.textDialog.open = false;
-        require(SDL_StopTextInput(window), "Stop Lichess input");
+        require(window.stopTextInput(), "Stop Lichess input");
     } else {
         ui.textDialog.key(key, modifiers);
     }
@@ -104,7 +104,7 @@ void Application::openFileDialog(FileOperation operation) {
         suggestion.replace_extension(operation == FileOperation::exportPgn ? ".pgn" : ".gif");
     }
     ui.fileWaiting = true;
-    showFileDialog(window, operation, suggestion.u8string());
+    window.showFileDialog(operation, suggestion.u8string());
 }
 
 /* Native resource adapter; no original entry point. Resolve PICT 400..403 for

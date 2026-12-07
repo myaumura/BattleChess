@@ -75,32 +75,8 @@ int runApplication(int argc, char **argv) {
             SDL_Quit();
         }
     } quit;
-    // WIND400 (GetNewWindow at file0xffa8) defines the visible board port.
-    // The native menu bar remains a separate twenty-pixel SDL adapter above it.
-    const int logicalWidth = original_content_width;
-    const int logicalHeight = 20 + original_content_height;
-    Handle<SDL_Window, SDL_DestroyWindow> window(
-        SDL_CreateWindow("Battle Chess", 2 * logicalWidth, 2 * logicalHeight,
-                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
-                             ((options.smoke || options.animationCheck || options.modemCheck)
-                                  ? SDL_WINDOW_HIDDEN
-                                  : 0)),
-        SDL_DestroyWindow);
-    require(bool(window), "Window");
-    // Native window metadata; no original address. Use the project's original knight artwork.
-    if (base) {
-        Surface icon(SDL_LoadPNG((fs::u8path(base) / "battlechess-icon.png").u8string().c_str()),
-                     SDL_DestroySurface);
-        if (icon)
-            SDL_SetWindowIcon(window.get(), icon.get());
-    }
-    Handle<SDL_Renderer, SDL_DestroyRenderer> renderer(SDL_CreateRenderer(window.get(), nullptr),
-                                                       SDL_DestroyRenderer);
-    require(bool(renderer), "Renderer");
-    auto *rendererPtr = renderer.get();
-    require(SDL_SetRenderLogicalPresentation(rendererPtr, logicalWidth, logicalHeight,
-                                             SDL_LOGICAL_PRESENTATION_LETTERBOX),
-            "Logical coordinates");
+    ApplicationWindow window(options.smoke || options.animationCheck || options.modemCheck, base);
+    auto *rendererPtr = window.renderer();
     if (!options.smoke && !options.animationCheck && !options.modemCheck &&
         !showLaunchScreen(rendererPtr, assets))
         return 0;
@@ -114,19 +90,17 @@ int runApplication(int argc, char **argv) {
     animation.mirror3D = options.rotate3D;
     if (options.animationCheck)
         return checkAnimation(animation, rendererPtr, options.screenshotPath);
-    Application application(options, window.get(), rendererPtr, textures, background, animation,
-                            randomState);
+    Application application(options, window, textures, background, animation, randomState);
     return application.run();
 }
 
-Application::Application(const ApplicationOptions &options, SDL_Window *window,
-                         SDL_Renderer *renderer, GameTextures &textures,
-                         const BackgroundRenderer &background, AnimationHost &animation,
-                         uint32_t &randomState)
-    : options(options), window(window), rendererPtr(renderer), textures(textures),
-      background(background), animation(animation), boardRenderer(renderer, background),
-      figureRenderer(renderer, textures, animation), gameState(options.smoke), computer(randomState),
-      modem(options.serialPath),
+Application::Application(const ApplicationOptions &options, ApplicationWindow &window,
+                         GameTextures &textures, const BackgroundRenderer &background,
+                         AnimationHost &animation, uint32_t &randomState)
+    : options(options), window(window), rendererPtr(window.renderer()), textures(textures),
+      background(background), animation(animation), boardRenderer(rendererPtr, background),
+      figureRenderer(rendererPtr, textures, animation), gameState(options.smoke),
+      computer(randomState), modem(options.serialPath),
       blockedCursor(loadCursor(options.data / "assets/raw/System_CURS_4.bin")),
       thinkingCursor(loadCursor(options.data / "assets/raw/CURS_400.bin")),
       checkedCursor(loadCursor(options.data / "assets/raw/CURS_401.bin")), ui(options.flat),
@@ -134,8 +108,7 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
       lichess(options.smoke ? nullptr : SDL_getenv("BC_LICHESS_URL")) {
     require(options.serialPath.empty() || modem.connected(), "Open serial device");
     fileEvent = registerFileDialogEvent();
-    require(SDL_SetRenderLogicalPresentation(rendererPtr, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED),
-            "Use application canvas");
+    window.useApplicationCanvas();
     lichess.connection.offline = options.smoke;
     // Fades redraw the whole window, so a zoomed 3D board and the panel stay in place.
     animation.presentFrame = [this] { render(false); };
@@ -144,31 +117,14 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
         setBothBoards(true);
     else
         applyLayout(true);
-    SDL_SyncWindow(window);
+    window.sync();
     applyLayout(false);
-    require(SDL_AddEventWatch(redrawOnLiveResize, this), "Watch live resize");
+    window.watchLiveResize([this] { render(false); });
 }
 
 Application::~Application() {
-    SDL_RemoveEventWatch(redrawOnLiveResize, this);
+    window.stopWatchingLiveResize();
     animation.presentFrame = nullptr;
-}
-
-bool SDLCALL Application::redrawOnLiveResize(void *userdata, SDL_Event *event) {
-    if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != 1 || !SDL_IsMainThread())
-        return true;
-    auto &app = *static_cast<Application *>(userdata);
-    if (event->window.windowID != SDL_GetWindowID(app.window) || app.resizeDrawError ||
-        SDL_GetRenderTarget(app.rendererPtr))
-        return true;
-
-    // The OS can hold SDL_PollEvent inside its resize loop, so draw here without advancing play.
-    try {
-        app.render(false);
-    } catch (...) {
-        app.resizeDrawError = std::current_exception();
-    }
-    return true;
 }
 
 /* Quit 0x2cd4/0x3cbe: both native quit paths send the original modem line. */
@@ -235,8 +191,7 @@ int Application::run() {
         SDL_Event event;
         while (SDL_PollEvent(&event))
             handleEvent(event);
-        if (resizeDrawError)
-            std::rethrow_exception(resizeDrawError);
+        window.rethrowLiveResizeError();
         updateModem();
         if (quitting && (modem.quitComplete() || SDL_GetTicks() >= quitDeadline))
             running = false;

@@ -1,6 +1,7 @@
 #ifndef BC_APPLICATION_INTERNAL_H
 #define BC_APPLICATION_INTERNAL_H
 
+#include "core/ApplicationWindow.h"
 #include "game/GameState.h"
 #include "interface/FileDialog.h"
 #include "object/GameTextures.h"
@@ -19,7 +20,6 @@
 #include "native/SavedGame.h"
 #include "original.hpp"
 #include <array>
-#include <exception>
 
 struct ApplicationOptions {
     fs::path data, screenshotPath;
@@ -36,14 +36,14 @@ struct ApplicationOptions {
  * Window, renderer, artwork and animation outlive Application in runApplication. */
 class Application {
   public:
-    Application(const ApplicationOptions &, SDL_Window *, SDL_Renderer *, GameTextures &,
+    Application(const ApplicationOptions &, ApplicationWindow &, GameTextures &,
                 const BackgroundRenderer &, AnimationHost &, uint32_t &randomState);
     ~Application();
     int run();
 
   private:
     const ApplicationOptions &options;
-    SDL_Window *window;
+    ApplicationWindow &window;
     SDL_Renderer *rendererPtr;
     GameTextures &textures;
     const BackgroundRenderer &background;
@@ -63,7 +63,6 @@ class Application {
     int presentedWidth = 0, presentedHeight = 0;
     int presentedOutputWidth = 0, presentedOutputHeight = 0;
     bool drawingFrame = false;
-    std::exception_ptr resizeDrawError;
     MoveList moveList;
     MenuBar menuBar{{
         [this](int menu) -> const OriginalMenu & { return menuResource(menu); },
@@ -174,7 +173,6 @@ class Application {
     void updateModem();
 
     // Frame composition and board layout (ApplicationRender.cpp).
-    static bool SDLCALL redrawOnLiveResize(void *userdata, SDL_Event *event);
     void render(bool saveScreenshot = true);
     void applyLayout(bool resizeWindow);
     const recoveredCore::Position &flatViewPosition() const;
@@ -250,31 +248,29 @@ class Application {
     void renderBelowBoard();
     void renderPanel();
     void handlePanelPress(int x, int y);
-    bool fullscreen() const;
     void toggleFullscreen();
 
-    // Existing native integration probes (ApplicationChecks.cpp).
+    // Native integration checks (ApplicationChecks.cpp and checks/).
+    class BoardChecks;
+    class FileChecks;
+    class GameChecks;
+    class IdleChecks;
+    class InputChecks;
+    class LichessChecks;
+    class ModemChecks;
+
     void checkModem();
     void checkSmoke();
-    void checkBothBoards();
-    void checkMovePanel();
+    void checkBoards();
     void checkIdleAnimations();
-    void checkBoardAids();
     void checkLichess(const fs::path &directory);
     void checkPgnImportAndGifExport(const fs::path &directory);
-    void checkModemLocalMove();
-    void checkModemRemoteMove();
-    void checkModemPromotion();
-    void checkModemWhiteQuit();
-    void checkModemBlackAndLocalQuit();
-    void checkBoardInteraction();
     void checkCustomCursors();
     void preparePromotionPosition();
     void checkPromotionSelection();
     void checkMenuTracking();
     void checkGameDialogs();
     void checkSavedGameDialogs(const fs::path &temporary);
-    void checkNewGameConfirmation();
     void checkBoardSetup();
     void checkCheckmateReset();
     void checkStalemateReset();
@@ -283,11 +279,6 @@ class Application {
     void checkAboutAndPromotionWalk();
     void checkThinkingTime();
     void checkComputerPlay();
-    void checkLoadedPlayerModes();
-    void checkForcedComputerMove();
-    void checkMoveHintAndHistory();
-    void checkComputerForceAndReset();
-    void waitForComputerResult();
 };
 
 uint8_t playerForSide(const saveGame::BCSaveSettings &, unsigned side);

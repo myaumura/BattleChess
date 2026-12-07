@@ -140,7 +140,7 @@ void Application::handlePointerRelease(int x, int y) {
             acceptTextDialog();
         else if (item == 2 && ui.textDialog.open && ui.textDialog.resourceId == 404) {
             ui.textDialog.open = false;
-            require(SDL_StopTextInput(window), "Stop modem input");
+            require(window.stopTextInput(), "Stop modem input");
         } else if (ui.alertId && item)
             dismissAlert(item);
         return;
