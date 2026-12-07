@@ -122,9 +122,12 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
     // Fades redraw the whole window, so a zoomed 3D board and the panel stay in place.
     animation.presentFrame = [this] { render(false); };
     ui.rotate3D = options.rotate3D;
-    applyLayout(false);
     if (options.both)
         setBothBoards(true);
+    else
+        applyLayout(true);
+    SDL_SyncWindow(window);
+    applyLayout(false);
     require(SDL_AddEventWatch(redrawOnLiveResize, this), "Watch live resize");
 }
 

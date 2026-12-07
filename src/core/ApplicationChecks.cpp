@@ -300,6 +300,20 @@ void Application::checkSmoke() {
     if (!options.smoke)
         return;
     switch (rendered) {
+    case 0: {
+        if (options.both)
+            break;
+        // The first board frame should fill the window with the captured strip visible.
+        int outputWidth, outputHeight;
+        float scaleX, scaleY;
+        require(SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight),
+                "Read startup render size");
+        require(SDL_GetRenderScale(rendererPtr, &scaleX, &scaleY), "Read startup canvas scale");
+        if (boardLayout.viewWidth() * scaleX < outputWidth - 1 ||
+            boardLayout.viewHeight() * scaleY < outputHeight - 1)
+            throw std::runtime_error("Startup canvas is smaller than the window");
+        break;
+    }
     case 1:
         setBothBoards(false);
         checkCustomCursors();
