@@ -22,7 +22,7 @@ Status recorded **2026-10-03**. The project targets the 1991 Macintosh release o
 | Board setup | Piece placement/removal, Clear Board, position validation and acceptance/cancel paths | Core and native setup checks pass |
 | Audio | Recovered sound events and effect selection with SDL playback and pitch adjustment | Dummy-audio tests do not verify audible output or original sound timing |
 | Modem play | Recovered packets/checksums, retry/session logic, board/move/promotion/chat/quit paths and POSIX serial hosting | Native pseudo-terminal checks pass; original peer and physical modem compatibility are unverified |
-| PGN and GIF | PGN import/export supports session history and custom FEN starts. GIF export replays the recovered animations from the perspective view. | Core format checks and headless SDL smoke cover import and export. |
+| PGN and GIF | PGN import/export supports session history and custom FEN starts. GIF export replays the recovered animations from either side of the perspective view and replaces the destination after a successful encode. | Core format checks and headless SDL smoke cover import and export. |
 | Lichess | Optional Board API adapter for casual play, challenges, Lichess AI, analysis, reconnect and clocks. | Protocol tests, a loopback client test and injected Board API events. Real-account play remains unverified. |
 | Idle animations | Twelve recovered bishop scripts / 218 frames. The optional native scheduler plays pose-matched clips during quiet human turns using separate RNG. | The original loader paths examined so far skip the idle block. Indirect access and original runtime behavior remain unverified. |
 

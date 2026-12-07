@@ -1,7 +1,10 @@
 #include "util/GIFWriter.h"
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <stdexcept>
+#include <utility>
+#include <unistd.h>
 
 namespace {
     constexpr int kMinCodeSize = 8;
@@ -15,7 +18,7 @@ namespace {
     /* Packs variable-width LZW codes least-significant bit first into 255-byte sub-blocks. */
     class CodePacker {
       public:
-        explicit CodePacker(std::ofstream &out) : out(out) {
+        explicit CodePacker(std::FILE *out) : out(out) {
         }
 
         void put(int code, int bits) {
@@ -32,11 +35,11 @@ namespace {
             if (used)
                 byte(uint8_t(accumulator & 0xff));
             flushBlock();
-            out.put(0); // Block terminator.
+            std::fputc(0, out); // Block terminator.
         }
 
       private:
-        std::ofstream &out;
+        std::FILE *out;
         uint32_t accumulator = 0;
         int used = 0;
         std::array<char, 255> block{};
@@ -51,16 +54,16 @@ namespace {
         void flushBlock() {
             if (!blockSize)
                 return;
-            out.put(char(blockSize));
-            out.write(block.data(), blockSize);
+            std::fputc(char(blockSize), out);
+            std::fwrite(block.data(), 1, blockSize, out);
             blockSize = 0;
         }
     };
 
     class LZWEncoder {
       public:
-        explicit LZWEncoder(std::ofstream &out) : packer(out) {
-            out.put(char(kMinCodeSize));
+        explicit LZWEncoder(std::FILE *out) : packer(out) {
+            std::fputc(char(kMinCodeSize), out);
         }
 
         void encode(const std::vector<uint8_t> &indices) {
@@ -118,52 +121,68 @@ namespace {
     };
 } // namespace
 
+GIFWriter::~GIFWriter() {
+    if (out)
+        std::fclose(out);
+    if (!temporary.empty())
+        std::remove(temporary.c_str());
+}
+
 bool GIFWriter::open(const std::filesystem::path &path, int frameWidth, int frameHeight) {
-    if (out.is_open() || frameWidth < 1 || frameHeight < 1 ||
+    if (out || !temporary.empty() || frameWidth < 1 || frameHeight < 1 ||
         frameWidth > 65535 || frameHeight > 65535)
         return false;
+    destination = path.string();
+    auto name = (path.parent_path() / ".battlechess-gif-XXXXXX").string();
+    const int fd = mkstemp(name.data());
+    if (fd < 0)
+        return false;
+    out = fdopen(fd, "wb");
+    if (!out) {
+        ::close(fd);
+        std::remove(name.c_str());
+        return false;
+    }
+    temporary = std::move(name);
     width = frameWidth;
     height = frameHeight;
     written = 0;
     pending.clear();
     previous.clear();
-    out.open(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-        return false;
     writeHeader();
-    return bool(out);
+    return !std::ferror(out);
 }
 
 void GIFWriter::writeWord(int value) {
-    out.put(char(value & 0xff));
-    out.put(char((value >> 8) & 0xff));
+    std::fputc(char(value & 0xff), out);
+    std::fputc(char((value >> 8) & 0xff), out);
 }
 
 void GIFWriter::writeHeader() {
-    out.write("GIF89a", 6);
+    std::fwrite("GIF89a", 1, 6, out);
     writeWord(width);
     writeWord(height);
-    out.put(char(0xf7)); // Global color table of 256 entries, 8 bits per channel.
-    out.put(0);          // Background color index.
-    out.put(0);          // Square pixels.
+    std::fputc(char(0xf7), out); // Global color table of 256 entries, 8 bits per channel.
+    std::fputc(0, out);          // Background color index.
+    std::fputc(0, out);          // Square pixels.
     for (int level = 0; level < 256; ++level)
         for (int channel = 0; channel < 3; ++channel)
-            out.put(char(level));
+            std::fputc(char(level), out);
     // NETSCAPE2.0 application extension: loop forever.
-    out.put(char(0x21));
-    out.put(char(0xff));
-    out.put(11);
-    out.write("NETSCAPE2.0", 11);
-    out.put(3);
-    out.put(1);
+    std::fputc(char(0x21), out);
+    std::fputc(char(0xff), out);
+    std::fputc(11, out);
+    std::fwrite("NETSCAPE2.0", 1, 11, out);
+    std::fputc(3, out);
+    std::fputc(1, out);
     writeWord(0);
-    out.put(0);
+    std::fputc(0, out);
 }
 
 void GIFWriter::addFrame(const std::vector<uint8_t> &gray, int delayCentiseconds) {
-    if (!out.is_open() || gray.size() != size_t(width) * height)
+    if (!out || gray.size() != size_t(width) * height)
         throw std::invalid_argument("Invalid GIF frame");
-    if (!out)
+    if (std::ferror(out))
         throw std::runtime_error("Unable to write GIF frame");
     delayCentiseconds = std::clamp(delayCentiseconds, 0, kMaxDelay);
     if (gray == pending && pendingDelay + delayCentiseconds <= kMaxDelay) {
@@ -208,22 +227,22 @@ GIFWriter::Rectangle GIFWriter::changedBounds() const {
 
 void GIFWriter::writeFrameControl() {
     // Graphic control extension: leave the frame in place for the next one, no transparency.
-    out.put(char(0x21));
-    out.put(char(0xf9));
-    out.put(4);
-    out.put(char(1 << 2));
+    std::fputc(char(0x21), out);
+    std::fputc(char(0xf9), out);
+    std::fputc(4, out);
+    std::fputc(char(1 << 2), out);
     writeWord(pendingDelay);
-    out.put(0);
-    out.put(0);
+    std::fputc(0, out);
+    std::fputc(0, out);
 }
 
 void GIFWriter::writeImage(const Rectangle &bounds) {
-    out.put(char(0x2c));
+    std::fputc(char(0x2c), out);
     writeWord(bounds.left);
     writeWord(bounds.top);
     writeWord(bounds.right - bounds.left);
     writeWord(bounds.bottom - bounds.top);
-    out.put(0);
+    std::fputc(0, out);
     std::vector<uint8_t> region;
     region.reserve(size_t(bounds.right - bounds.left) * (bounds.bottom - bounds.top));
     for (int y = bounds.top; y < bounds.bottom; ++y) {
@@ -235,8 +254,15 @@ void GIFWriter::writeImage(const Rectangle &bounds) {
 }
 
 bool GIFWriter::close() {
+    if (!out)
+        return false;
     writePendingFrame();
-    out.put(char(0x3b));
-    out.close();
-    return !out.fail();
+    std::fputc(0x3b, out);
+    const bool wrote = !std::ferror(out);
+    const bool closed = std::fclose(out) == 0;
+    out = nullptr;
+    if (!wrote || !closed || std::rename(temporary.c_str(), destination.c_str()) != 0)
+        return false;
+    temporary.clear();
+    return true;
 }

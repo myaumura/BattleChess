@@ -52,10 +52,21 @@ class AnimationHost {
     /* Map a flat-board coordinate to the rotated board, piecewise between the original
      * anchors so every square's anchor lands exactly on its opposite square's anchor. */
     static int mirrorFlatAxis(int value, bool vertical);
+    /* Native Black-side 3D board (experimental): when set, perspective scenes begun from now
+     * on are planned on a position turned by 180 degrees with the sides swapped, so the
+     * recovered planner sees a regular game with "White" at the bottom; sprites are
+     * recolored back to their real side when drawn. */
+    bool mirror3D = false;
+    // Turn a position or move by 180 degrees on the 0x88 board and swap the sides.
+    static recoveredCore::Position mirroredPosition(const recoveredCore::Position &position);
+    static game::BCMove mirroredMove(game::BCMove move);
     animation::BCAnimation scene{};
     // Native recording hook: when set, each of the sixteen fade phases calls it instead of
     // presenting to the window, so offscreen exports capture the disappearance.
     std::function<void()> fadeFrame;
+    // Native presentation hook: when set, each live fade phase redraws the whole window
+    // through it (so zoomed layouts stay intact) instead of drawing only the scene.
+    std::function<void()> presentFrame;
 
   private:
     // SDL resources and extracted animation data.
@@ -70,6 +81,8 @@ class AnimationHost {
     game::BCMove subMoves[2]{};
     size_t moveCount = 0, moveIndex = 0;
     bool running = false, ready = false;
+    // The current scene was planned on the mirrored position (see mirror3D).
+    bool sceneMirrored = false;
     game::BCMove originalMove{};
     uint32_t previousHostTicks = 0;
     double pendingTicks = 0;

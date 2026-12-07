@@ -7,8 +7,8 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
 #include <vector>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -174,6 +174,40 @@ namespace {
         assert(gif.rectangleAreas[1] == 15 * 10); // Only the changed rectangle is stored.
     }
 
+    void checkAtomicOutput(const fs::path &directory) {
+        const auto path = directory / "atomic.gif";
+        std::ofstream(path, std::ios::binary) << "existing";
+        {
+            GIFWriter writer;
+            assert(writer.open(path, 16, 8));
+            writer.addFrame(pattern(16, 8, 128), 10);
+            assert(std::ifstream(path).get() == 'e');
+        }
+        assert(fs::file_size(path) == 8);
+        for (const auto &entry : fs::directory_iterator(directory))
+            assert(entry.path() == path);
+
+        {
+            GIFWriter writer;
+            assert(writer.open(path, 16, 8));
+            writer.addFrame(pattern(16, 8, 128), 10);
+            assert(writer.close());
+        }
+        assert(decode(path).frames.size() == 1);
+
+        const auto blocked = directory / "blocked.gif";
+        fs::create_directory(blocked);
+        {
+            GIFWriter writer;
+            assert(writer.open(blocked, 16, 8));
+            writer.addFrame(pattern(16, 8, 128), 10);
+            assert(!writer.close());
+        }
+        assert(fs::is_directory(blocked));
+        for (const auto &entry : fs::directory_iterator(directory))
+            assert(entry.path() == path || entry.path() == blocked);
+    }
+
     void checkUnchangedImageKeepsDelay(const fs::path &path) {
         auto frame = pattern(16, 8, 128);
         GIFWriter writer;
@@ -197,6 +231,7 @@ int main() {
     std::string temporary = (fs::temp_directory_path() / "battlechess-gif-check-XXXXXX").string();
     assert(mkdtemp(temporary.data()));
     const fs::path directory = temporary;
+    checkAtomicOutput(directory);
     checkRoundTripAndMerging(directory / "round-trip.gif");
     checkUnchangedImageKeepsDelay(directory / "long-delay.gif");
     fs::remove_all(directory);

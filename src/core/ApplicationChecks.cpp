@@ -10,8 +10,23 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <unistd.h>
 
 namespace {
+    struct SmokeDirectory {
+        explicit SmokeDirectory(const char *prefix) {
+            auto pattern = (fs::temp_directory_path() / (std::string(prefix) + "-XXXXXX")).string();
+            require(mkdtemp(pattern.data()) != nullptr, "Smoke directory");
+            path = std::move(pattern);
+        }
+        ~SmokeDirectory() {
+            std::error_code error;
+            fs::remove_all(path, error);
+        }
+
+        fs::path path;
+    };
+
     constexpr unsigned kMaxAnimationTicks = 20000;
     constexpr Uint64 kComputerCheckTimeoutMs = 10000;
 
@@ -74,6 +89,8 @@ namespace {
                 " to=" + std::to_string(move.to) + " head=" + std::to_string(animation.scene.head) +
                 " type=" + std::to_string(animation.scene.active[animation.scene.head].type));
         int destination = presentation::engineToDisplay(move.to);
+        if (animation.mirror3D && !flat)
+            destination = 63 - destination;
         if (!animation.scene.board[destination])
             throw std::runtime_error("Animation lost moving piece");
         ++cases;
@@ -82,6 +99,9 @@ namespace {
     void AnimationChecks::checkPawnMovement() {
         // Removing speed dispatch must break the elapsed-time comparison, not just a label check.
         bool savedFast = animation.fast, savedSound = animation.soundEnabled;
+        // Timing does not depend on orientation; its asserts use White-side squares.
+        bool savedMirror = animation.mirror3D;
+        animation.mirror3D = false;
         animation.fast = false;
         animation.soundEnabled = false;
         constexpr double speeds[] = {1.0, 1.25, 1.5, 1.75, 2.0};
@@ -123,6 +143,7 @@ namespace {
         animation.speed = 1;
         animation.fast = savedFast;
         animation.soundEnabled = savedSound;
+        animation.mirror3D = savedMirror;
         animation.cancel();
         recoveredCore::resetBoard(&position);
         exerciseMove(position, {0x34, 0x14, 0, 6, 0}, false);
@@ -407,17 +428,17 @@ void Application::checkBothBoards() {
     animation.cancel();
     ui.flat = true;
     gameState.session = GameSession();
-    const int heading = menuHeadingX(kActionsMenu);
+    const int heading = menuHeadingX(kViewMenu);
     handlePointerPress(heading, 6);
     handlePointerRelease(heading, 6);
-    const int bothBoardsX = menuLeft(kActionsMenu) + 20;
+    const int bothBoardsX = menuLeft(kViewMenu) + 20;
     const int bothBoardsY = 26 + kBothBoardsItem * 18;
     handlePointerPress(bothBoardsX, bothBoardsY);
     handlePointerRelease(bothBoardsX, bothBoardsY);
-    const int dualWidth = logicalWidth + kFlatViewWidth + fillWidth;
-    const int dualHeight = 20 + original_content_height + panelHeight();
+    const int dualWidth = dualCanvasWidth(boardZoom) + fillWidth;
+    const int dualHeight = dualCanvasHeight(boardZoom) + fillHeight;
     if (!ui.bothBoards || ui.flat || !dualView() || viewWidth() != dualWidth ||
-        presentedWidth != dualWidth || dualWidth >= 2 * logicalWidth ||
+        presentedWidth != dualWidth || boardZoom < 1 || boardZoom > kMaxBoardZoom ||
         viewHeight() != dualHeight || presentedHeight != dualHeight)
         throw std::runtime_error("Both-boards layout failed");
     require(SDL_SetWindowSize(window, dualWidth + 120, dualHeight + 300) && SDL_SyncWindow(window),
@@ -451,12 +472,14 @@ void Application::checkBothBoards() {
     if (red != 255 || green != 255 || blue != 255)
         throw std::runtime_error("Resized window has a black margin");
     // Select e2 on the perspective board (left) and choose e4 on the flat board (right).
-    auto centre = [](bool viewFlat, int display, int offset) {
+    // The perspective board may be zoomed; its squares scale with it.
+    auto centre = [&](bool viewFlat, int display, int offset) {
         const int *xs = viewFlat ? flat_hit_x : perspective_hit_x;
         const int *ys = viewFlat ? flat_hit_y : perspective_hit_y;
+        const int zoom = viewFlat ? 1 : boardZoom;
         int row = display / 8, col = display % 8;
-        return std::pair<int, int>{offset + (xs[row * 9 + col] + xs[row * 9 + col + 1]) / 2,
-                                   20 + (ys[row] + ys[row + 1]) / 2};
+        return std::pair<int, int>{offset + zoom * (xs[row * 9 + col] + xs[row * 9 + col + 1]) / 2,
+                                   20 + zoom * (ys[row] + ys[row + 1]) / 2};
     };
     auto [fromX, fromY] = centre(false, 52, 0);
     auto [toX, toY] = centre(true, 36, flatViewOrigin() - kFlatViewLeft);
@@ -482,7 +505,7 @@ void Application::checkBothBoards() {
     performMenuAction(5, 2);
     if (ui.editing || !dualView() || ui.flat)
         throw std::runtime_error("Both-boards view not restored after setup");
-    performMenuAction(kActionsMenu, kBothBoardsItem);
+    performMenuAction(kViewMenu, kBothBoardsItem);
     applyLayout(false);
     if (ui.bothBoards || !ui.flat || viewWidth() != logicalWidth ||
         presentedWidth != logicalWidth ||
@@ -540,7 +563,7 @@ void Application::checkMovePanel() {
     auto clickPly = [&](int ply) {
         for (const auto &token : panelTokens())
             if (token.ply == ply) {
-                int y = 20 + original_content_height + 8 + token.row * 18 + 4;
+                int y = panelGeometry().movesTop + token.row * 18 + 4;
                 handlePointerPress(token.x + 1, y);
                 handlePointerRelease(token.x + 1, y);
                 return;
@@ -556,14 +579,14 @@ void Application::checkMovePanel() {
         throw std::runtime_error("Panel click did not replay");
     // Number labels are not moves.
     auto number = panelTokens().front();
-    handlePointerPress(number.x + 1, 20 + original_content_height + 8 + 4);
+    handlePointerPress(number.x + 1, panelGeometry().movesTop + 4);
     if (gameState.session.past.size() != 40)
         throw std::runtime_error("Panel number label changed the game");
 
-    // Full screen toggles from Actions and keeps the layout consistent.
+    // Full screen toggles from View and keeps the layout consistent.
     bool wasFullscreen = fullscreen();
-    performMenuAction(kActionsMenu, kFullScreenItem);
-    performMenuAction(kActionsMenu, kFullScreenItem);
+    performMenuAction(kViewMenu, kFullScreenItem);
+    performMenuAction(kViewMenu, kFullScreenItem);
     applyLayout(false);
     if (fullscreen() != wasFullscreen || ui.alertId || presentedHeight != viewHeight())
         throw std::runtime_error("Full screen toggle failed");
@@ -623,17 +646,17 @@ void Application::checkBoardAids() {
 
     // Toggles: the strip changes the single view's height; coordinates only drawing.
     const int withStrip = viewHeight();
-    performMenuAction(kActionsMenu, kCapturedItem);
+    performMenuAction(kViewMenu, kCapturedItem);
     applyLayout(false);
     if (ui.showCaptured || viewHeight() != withStrip - kCapturedHeight ||
         presentedHeight != viewHeight())
         fail("captured strip toggle");
-    performMenuAction(kActionsMenu, kCapturedItem);
-    performMenuAction(kActionsMenu, kCoordinatesItem);
+    performMenuAction(kViewMenu, kCapturedItem);
+    performMenuAction(kViewMenu, kCoordinatesItem);
     if (ui.showCoordinates)
         fail("coordinates toggle");
     render();
-    performMenuAction(kActionsMenu, kCoordinatesItem);
+    performMenuAction(kViewMenu, kCoordinatesItem);
     if (!ui.showCaptured || !ui.showCoordinates || viewHeight() != withStrip)
         fail("aids restored");
 
@@ -684,7 +707,7 @@ void Application::checkBoardAids() {
     auto [topLeftX, topLeftY] = centre(0);
     if (boardSquareAt(topLeftX, topLeftY) != 0)
         fail("unrotated top-left is a8");
-    performMenuAction(kActionsMenu, kRotateItem);
+    performMenuAction(kViewMenu, kRotateItem);
     if (!ui.rotateFlat || boardSquareAt(topLeftX, topLeftY) != 63)
         fail("rotated top-left is h1");
     // e2 (display 52) now sits at screen square 11.
@@ -711,7 +734,38 @@ void Application::checkBoardAids() {
         shot("board-rotated-move.png");
         animation.cancel();
     }
-    performMenuAction(kActionsMenu, kRotateItem);
+    // Rotate 3D Board Too: the 3D board follows the same orientation, and only then.
+    {
+        ui.flat = false;
+        auto centre3D = [](int screenSquare) {
+            int row = screenSquare / 8, col = screenSquare % 8;
+            return std::pair<int, int>{
+                (perspective_hit_x[row * 9 + col] + perspective_hit_x[row * 9 + col + 1] +
+                 perspective_hit_x[(row + 1) * 9 + col] +
+                 perspective_hit_x[(row + 1) * 9 + col + 1]) /
+                    4,
+                20 + (perspective_hit_y[row] + perspective_hit_y[row + 1]) / 2};
+        };
+        auto [x3, y3] = centre3D(0);
+        const bool startRotate3D = ui.rotate3D;
+        ui.rotate3D = false;
+        if (boardSquareAt(x3, y3) != 0)
+            fail("3D board stays White's side with 3D rotation off");
+        performMenuAction(kViewMenu, kRotate3DItem);
+        if (!ui.rotate3D || !rotated3D() || boardSquareAt(x3, y3) != 63)
+            fail("rotated 3D top-left is h1");
+        shot("board-rotated-3d.png");
+        performMenuAction(kViewMenu, kRotateItem);
+        if (rotated3D() || boardSquareAt(x3, y3) != 0)
+            fail("3D board follows Rotate Board");
+        performMenuAction(kViewMenu, kRotateItem);
+        performMenuAction(kViewMenu, kRotate3DItem);
+        if (ui.rotate3D || boardSquareAt(x3, y3) != 0)
+            fail("Rotate 3D Board Too off");
+        ui.rotate3D = startRotate3D;
+        ui.flat = true;
+    }
+    performMenuAction(kViewMenu, kRotateItem);
     if (ui.rotateFlat || boardSquareAt(topLeftX, topLeftY) != 0)
         fail("rotation off");
 
@@ -719,8 +773,8 @@ void Application::checkBoardAids() {
     const saveGame::BCSaveSettings savedPlayers = gameState.settings;
     gameState.settings.whitePlayer = gameState.settings.blackPlayer = 0;
     resetGame();
-    performMenuAction(kActionsMenu, kAutoRotateItem);
-    if (!ui.autoRotate || menuItemEnabled(kActionsMenu, kRotateItem))
+    performMenuAction(kViewMenu, kAutoRotateItem);
+    if (!ui.autoRotate || menuItemEnabled(kViewMenu, kRotateItem))
         fail("auto-rotate on, manual rotation disabled");
     updateAutoRotate();
     if (ui.rotateFlat)
@@ -748,8 +802,8 @@ void Application::checkBoardAids() {
     updateAutoRotate();
     if (!ui.rotateFlat)
         fail("human Black against the Mac");
-    performMenuAction(kActionsMenu, kAutoRotateItem);
-    if (ui.autoRotate || !ui.rotateFlat || !menuItemEnabled(kActionsMenu, kRotateItem))
+    performMenuAction(kViewMenu, kAutoRotateItem);
+    if (ui.autoRotate || !ui.rotateFlat || !menuItemEnabled(kViewMenu, kRotateItem))
         fail("auto-rotate off keeps the orientation");
     gameState.settings = savedPlayers;
     ui.rotateFlat = false;
@@ -758,7 +812,8 @@ void Application::checkBoardAids() {
     // Both boards: the captured row closes the panel.
     load("1. e4 d5 2. exd5 Qxd5 3. Nc3 Qxd2+ 4. Qxd2 Nf6 5. Qd8+ Kxd8 *");
     setBothBoards(true);
-    if (viewHeight() != 20 + original_content_height + kPanelHeight + fillHeight + kCapturedHeight)
+    if (viewHeight() != dualCanvasHeight(boardZoom) + fillHeight ||
+        panelGeometry().capturedTop + kCapturedHeight != viewHeight())
         fail("panel height with captures");
     shot("board-aids-both.png");
 
@@ -766,27 +821,79 @@ void Application::checkBoardAids() {
     // the flat board is centred in the extra width, the move list gains rows.
     {
         const int baseWidth = viewWidth(), baseHeight = viewHeight();
-        const int rowsBefore = (panelTextHeight() - 16) / 18;
+        const int rowsBefore = panelGeometry().movesRows, zoomBefore = boardZoom;
         SDL_SetWindowSize(window, 2 * baseWidth + 100, 2 * baseHeight + 300);
         SDL_SyncWindow(window);
         applyLayout(false);
         int outputWidth = 0, outputHeight = 0;
         SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight);
         if (outputWidth >= 2 * baseWidth + 100) {
-            if (fillWidth != outputWidth / 2 - baseWidth ||
-                fillHeight != outputHeight / 2 - baseHeight || presentedWidth != viewWidth() ||
-                presentedHeight != viewHeight() || (panelTextHeight() - 16) / 18 <= rowsBefore)
+            // The zoom never shrinks in a larger window; the rest is filled at its scale.
+            const int canvasWidth = dualCanvasWidth(boardZoom),
+                      canvasHeight = dualCanvasHeight(boardZoom);
+            const int scale = std::min(outputWidth / canvasWidth, outputHeight / canvasHeight);
+            if (boardZoom < zoomBefore || scale < 1 ||
+                fillWidth != outputWidth / scale - canvasWidth ||
+                fillHeight != outputHeight / scale - canvasHeight ||
+                presentedWidth != viewWidth() || presentedHeight != viewHeight() ||
+                panelGeometry().movesRows <= rowsBefore)
                 fail("extra space filled");
-            if (flatViewOrigin() != logicalWidth + fillWidth / 2)
+            if (flatViewOrigin() != columnLeft() + fillWidth / 2)
                 fail("flat board centred in the extra width");
             // The centre of e4 on the shifted flat board still selects e4.
             int col = 4, row = 4;
             int x = flatViewOrigin() - kFlatViewLeft +
                     (flat_hit_x[row * 9 + col] + flat_hit_x[row * 9 + col + 1]) / 2;
             int y = 20 + (flat_hit_y[row] + flat_hit_y[row + 1]) / 2;
-            if (boardSquareAt(x, y) != row * 8 + col || boardSquareAt(logicalWidth + 2, y) != -1)
+            if (boardSquareAt(x, y) != row * 8 + col || boardSquareAt(columnLeft() + 2, y) != -1)
                 fail("hit test on the centred flat board");
             shot("both-boards-filled.png");
+        }
+        // A window twice the zoom-2 canvas zooms the 3D board: it fills the left, the 2D
+        // board and the stacked panel share the right column, and clicks map back.
+        SDL_SetWindowSize(window, 2 * dualCanvasWidth(2), 2 * dualCanvasHeight(2));
+        SDL_SyncWindow(window);
+        applyLayout(false);
+        SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight);
+        if (outputWidth >= 2 * dualCanvasWidth(2) && outputHeight >= 2 * dualCanvasHeight(2)) {
+            const PanelGeometry panel = panelGeometry();
+            if (boardZoom < 2 || !largeLayout() ||
+                perspectiveRect().w != logicalWidth * boardZoom ||
+                columnLeft() != perspectiveRect().w || !panel.stacked ||
+                panel.left != columnLeft() || panel.top != 20 + original_content_height ||
+                panel.movesRows < 3 || panel.capturedTop != 20 + perspectiveRect().h + fillHeight)
+                fail("zoomed 3D board layout");
+            // e2 at its zoomed position, a8 at the zoomed top-left, and nothing below the board.
+            const int zoom = boardZoom;
+            auto zoomed = [&](int display) {
+                int row = display / 8, col = display % 8;
+                return std::pair<int, int>{
+                    zoom *
+                        (perspective_hit_x[row * 9 + col] + perspective_hit_x[row * 9 + col + 1] +
+                         perspective_hit_x[(row + 1) * 9 + col] +
+                         perspective_hit_x[(row + 1) * 9 + col + 1]) /
+                        4,
+                    20 + zoom * (perspective_hit_y[row] + perspective_hit_y[row + 1]) / 2};
+            };
+            for (int display : {0, 7, 52, 63}) {
+                auto [x, y] = zoomed(display);
+                if (boardSquareAt(x, y) != display)
+                    fail("hit test on the zoomed 3D board");
+            }
+            if (boardSquareAt(10, 20 + perspectiveRect().h + 1) != -1)
+                fail("below the zoomed 3D board");
+            // Under the 2D board is the panel, not the 3D board: a move there is clickable.
+            auto tokens = panelTokens();
+            if (tokens.empty() || tokens.front().x < panel.left)
+                fail("stacked panel moves");
+            // The flat board still sits at the top of the column.
+            int col = 4, row = 4;
+            int x = flatViewOrigin() - kFlatViewLeft +
+                    (flat_hit_x[row * 9 + col] + flat_hit_x[row * 9 + col + 1]) / 2;
+            int y = 20 + (flat_hit_y[row] + flat_hit_y[row + 1]) / 2;
+            if (boardSquareAt(x, y) != row * 8 + col)
+                fail("hit test on the column's flat board");
+            shot("both-boards-zoomed.png");
         }
         applyLayout(true);
         SDL_SyncWindow(window);
@@ -828,7 +935,7 @@ void Application::checkIdleAnimations() {
     if (idle.enabled() || idle.current() || idle.started() != startedBefore)
         throw std::runtime_error("Idle animation played while disabled");
 
-    performMenuAction(kActionsMenu, kIdleAnimationsItem);
+    performMenuAction(kViewMenu, kIdleAnimationsItem);
     if (!idle.enabled())
         throw std::runtime_error("Idle Animations menu item did not enable playback");
     now = SDL_GetTicks();
@@ -878,7 +985,7 @@ void Application::checkIdleAnimations() {
     gameState.settings.whitePlayer = 1;
     bool macBlocked = !idleAllowed();
     gameState.settings.whitePlayer = 0;
-    ui.menu = kActionsMenu;
+    ui.menu = kViewMenu;
     bool menuBlocked = !idleAllowed();
     ui.menu = -1;
     showAlert("Idle check");
@@ -895,7 +1002,7 @@ void Application::checkIdleAnimations() {
 
     if (animation.sharedRandomState() != randomBefore)
         throw std::runtime_error("Idle animation consumed the shared RNG");
-    performMenuAction(kActionsMenu, kIdleAnimationsItem);
+    performMenuAction(kViewMenu, kIdleAnimationsItem);
     if (idle.enabled() || idle.current())
         throw std::runtime_error("Idle Animations did not turn off");
     animation.cancel();
@@ -1119,7 +1226,10 @@ void Application::checkLichess(const fs::path &directory) {
     // Fair play: no engine moves, hints or local history commands.
     if (menuItemEnabled(1, 0) || menuItemEnabled(1, 1) || menuItemEnabled(1, 3) ||
         menuItemEnabled(0, 0) || menuItemEnabled(2, 6) ||
-        !menuItemEnabled(kActionsMenu, kExportPgnItem))
+        menuItemEnabled(kActionsMenu, kExportGifItem) ||
+        !menuItemEnabled(kActionsMenu, kExportPgnItem) ||
+        !menuItemEnabled(kViewMenu, kAnimationSpeedItem) ||
+        menuItemEnabled(kViewMenu, kIdleAnimationsItem))
         fail("menus during an online game");
     gameState.session.computerRequested = true;
     updateComputer();
@@ -1202,7 +1312,6 @@ void Application::checkLichess(const fs::path &directory) {
     std::ifstream resultFile(resultPath);
     std::string recorded((std::istreambuf_iterator<char>(resultFile)),
                          std::istreambuf_iterator<char>{});
-    fs::remove(resultPath);
     if (recorded.find("[Result \"0-1\"]") == std::string::npos ||
         recorded.rfind(" 0-1\n") != recorded.size() - 5)
         fail("PGN records the resignation result");
@@ -1294,6 +1403,84 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
     setBothBoards(false);
     ui.flat = savedFlat;
 
+    // Export GIF first asks for a side, defaulting to the side the board is viewed from.
+    // Cancel (click or Escape) leaves no file dialog behind; a side is kept for the export.
+    const bool savedRotate = ui.rotateFlat, savedAuto = ui.autoRotate, savedRotate3D = ui.rotate3D;
+    ui.autoRotate = false;
+    ui.rotateFlat = true;
+    ui.rotate3D = false;
+    ui.flat = false;
+    for (bool dual : {false, true}) {
+        setBothBoards(dual);
+        performMenuAction(kActionsMenu, kExportGifItem);
+        if (ui.alertId != kGifSideAlert || gifPromptDefaultBlack)
+            throw std::runtime_error("GIF default should follow the visible 3D board");
+        gifSidePromptKey(SDLK_ESCAPE);
+    }
+    ui.rotate3D = true;
+    performMenuAction(kActionsMenu, kExportGifItem);
+    if (ui.alertId != kGifSideAlert || !gifPromptDefaultBlack)
+        throw std::runtime_error("GIF default should follow the rotated 3D board");
+    gifSidePromptKey(SDLK_ESCAPE);
+    setBothBoards(false);
+    ui.flat = true;
+    ui.rotate3D = false;
+    performMenuAction(kActionsMenu, kExportGifItem);
+    if (ui.alertId != kGifSideAlert || !gifPromptDefaultBlack || ui.fileWaiting)
+        throw std::runtime_error("GIF side prompt did not open from Black's view");
+    if (!options.screenshotPath.empty()) {
+        render();
+        Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
+        require(bool(image), "GIF side prompt screenshot");
+        auto shot = options.screenshotPath.parent_path() / "gif-side-prompt.png";
+        require(SDL_SavePNG(image.get(), shot.string().c_str()), "GIF side prompt save");
+    }
+    handlePointerPress(0, 30); // Outside the buttons: nothing happens.
+    handlePointerRelease(0, 30);
+    if (ui.alertId != kGifSideAlert)
+        throw std::runtime_error("GIF side prompt closed on a stray click");
+    {
+        // Cancel is the leftmost of the three buttons (see sidePromptButton).
+        const int boxX = (viewWidth() - 300) / 2, boxY = 20 + (320 - 92) / 2;
+        const int cancelX = boxX + 300 - 14 - 3 * 64 - 2 * 12 + 10, cancelY = boxY + 92 - 12 - 10;
+        handlePointerPress(cancelX, cancelY);
+        handlePointerRelease(cancelX, cancelY);
+    }
+    if (ui.alertId || ui.fileWaiting)
+        throw std::runtime_error("GIF side prompt Cancel failed");
+    ui.rotateFlat = false;
+    performMenuAction(kActionsMenu, kExportGifItem);
+    if (ui.alertId != kGifSideAlert || gifPromptDefaultBlack)
+        throw std::runtime_error("GIF side prompt did not default to White");
+    SDL_Event escape{};
+    escape.type = SDL_EVENT_KEY_DOWN;
+    escape.key.key = SDLK_ESCAPE;
+    handleEvent(escape);
+    if (ui.alertId || ui.fileWaiting)
+        throw std::runtime_error("GIF side prompt Escape failed");
+    ui.rotateFlat = savedRotate;
+    ui.autoRotate = savedAuto;
+    ui.rotate3D = savedRotate3D;
+    ui.flat = savedFlat;
+
+    // From Black's side the export is a different, valid recording of the same game, and
+    // the live state is again untouched.
+    gifFromBlack = true;
+    fs::path blackPath = options.screenshotPath.empty()
+                             ? directory / "mate-black.gif"
+                             : options.screenshotPath.parent_path() / "smoke-export-black.gif";
+    const auto randomBefore = animation.sharedRandomState();
+    const bool mirrorBefore = animation.mirror3D;
+    const int blackFrames = exportGifFile(blackPath);
+    gifFromBlack = false;
+    std::string black = readBytes(blackPath);
+    if (blackFrames < 40 || ui.alertId || black.compare(0, 6, "GIF89a") != 0 || black == single)
+        throw std::runtime_error("GIF export from Black's side failed");
+    if (animation.sharedRandomState() != randomBefore || animation.busy() ||
+        animation.mirror3D != mirrorBefore || SDL_GetRenderTarget(rendererPtr) != previousTarget ||
+        gameState.session.past.size() != 7)
+        throw std::runtime_error("Black GIF export changed live state");
+
     // The imported moves are ordinary history: Take Back reopens the game.
     performMenuAction(1, 1);
     if (gameState.session.past.size() != 6 || gameState.session.endingAnnounced)
@@ -1352,8 +1539,15 @@ void Application::checkMenuTracking() {
     assert(ui.menu == -1 && animation.soundEnabled != soundBefore);
     animation.soundEnabled = soundBefore;
     double speedBefore = animation.speed;
-    const int actionsHeading = menuHeadingX(kActionsMenu);
-    const int speedItemX = menuLeft(kActionsMenu) + 20;
+    const int viewHeading = menuHeadingX(kViewMenu);
+    const int actionsHeading = viewHeading + ui.menuWidth[kViewMenu];
+    assert(menuHeadingAt(viewHeading, 6) == kViewMenu);
+    assert(menuHeadingAt(actionsHeading, 6) == kActionsMenu);
+    assert(std::strcmp(menuResource(kViewMenu).title, "View") == 0);
+    if (lichessMenuVisible())
+        assert(menuHeadingAt(actionsHeading + ui.menuWidth[kActionsMenu], 6) == kLichessMenu);
+    assert(menuResource(kActionsMenu).count == 3);
+    const int speedItemX = menuLeft(kViewMenu) + 20;
     const auto speedPopup = speedMenuBounds();
     const int speedRow = speedPopup.y + 4;
     const int speedChoiceX = speedPopup.x + 20;
@@ -1361,17 +1555,17 @@ void Application::checkMenuTracking() {
     assert(menuResource(0).items == menu_401 && menuResource(2).items == menu_403);
     constexpr double speeds[] = {1.0, 1.25, 1.5, 1.75, 2.0};
     for (int choice = 0; choice < 5; ++choice) {
-        handlePointerPress(actionsHeading, 6);
+        handlePointerPress(viewHeading, 6);
         double before = animation.speed;
         trackMenu(speedItemX, speedRow);
         assert(ui.menuItem == kAnimationSpeedItem && animation.speed == before);
         // Keep the parent open on release, then click in the speed submenu.
         handlePointerRelease(speedItemX, speedRow);
-        assert(ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem &&
+        assert(ui.menu == kViewMenu && ui.menuItem == kAnimationSpeedItem &&
                animation.speed == before);
         int x = speedChoiceX, y = speedRow + choice * 18;
         trackMenu(x, y);
-        assert(ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem &&
+        assert(ui.menu == kViewMenu && ui.menuItem == kAnimationSpeedItem &&
                animation.speed == before);
         render();
         if (choice == 2 && !options.screenshotPath.empty()) {
@@ -1386,17 +1580,17 @@ void Application::checkMenuTracking() {
         assert(ui.menu == -1 && animation.speed == speeds[choice]);
     }
     // Hover across both popups while held; leaving the popup must cancel selection.
-    handlePointerPress(actionsHeading, 6);
+    handlePointerPress(viewHeading, 6);
     trackMenu(speedItemX, speedRow);
     trackMenu(speedChoiceX, speedRow + 2 * 18);
     handlePointerRelease(speedChoiceX, speedRow + 2 * 18);
     assert(ui.menu == -1 && animation.speed == 1.5);
-    handlePointerPress(actionsHeading, 6);
+    handlePointerPress(viewHeading, 6);
     trackMenu(speedItemX, speedRow);
     trackMenu(speedChoiceX, speedRow + 4 * 18);
     handlePointerRelease(500, 300);
     assert(ui.menu == -1 && animation.speed == 1.5);
-    handlePointerPress(actionsHeading, 6);
+    handlePointerPress(viewHeading, 6);
     trackMenu(speedItemX, speedRow);
     trackMenu(ui.menuX[0], 6);
     handlePointerRelease(ui.menuX[0], 6); // Dragging back onto a title leaves that menu open.
@@ -1404,7 +1598,7 @@ void Application::checkMenuTracking() {
     handlePointerPress(ui.menuX[0], 6);
     handlePointerRelease(ui.menuX[0], 6);
     assert(ui.menu == -1 && animation.speed == 1.5);
-    handlePointerPress(actionsHeading, 6);
+    handlePointerPress(viewHeading, 6);
     trackMenu(speedItemX, speedRow);
     SDL_Event escape{};
     escape.type = SDL_EVENT_KEY_DOWN;
@@ -1456,13 +1650,13 @@ void Application::checkMenuTracking() {
     handleEvent(focusLost);
     handlePointerRelease(ui.menuX[0] + 20, 26);
     assert(ui.menu == -1 && !ui.menuSticky && !ui.alertId);
-    // Click Actions, click Animation Speed, click a speed.
+    // Click View, click Animation Speed, click a speed.
     speedBefore = animation.speed;
-    handlePointerPress(actionsHeading, 6);
-    handlePointerRelease(actionsHeading, 6);
+    handlePointerPress(viewHeading, 6);
+    handlePointerRelease(viewHeading, 6);
     handlePointerPress(speedItemX, speedRow);
     handlePointerRelease(speedItemX, speedRow);
-    assert(ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem);
+    assert(ui.menu == kViewMenu && ui.menuItem == kAnimationSpeedItem);
     const int doubleSpeedRow = speedRow + 4 * 18;
     handlePointerPress(speedChoiceX, doubleSpeedRow);
     handlePointerRelease(speedChoiceX, doubleSpeedRow);
@@ -1471,25 +1665,13 @@ void Application::checkMenuTracking() {
 }
 
 void Application::checkGameDialogs() {
-    auto temporary =
-        fs::temp_directory_path() / ("battlechess-ui-" + std::to_string(SDL_GetTicksNS()));
-    require(fs::create_directory(temporary), "Smoke directory");
-    struct RemoveTemporary {
-        fs::path path;
-        // Native test cleanup; no original address. Remove only this check's temporary
-        // directory.
-        ~RemoveTemporary() {
-            std::error_code error;
-            fs::remove_all(path, error);
-        }
-    } cleanup{temporary};
-
-    checkSavedGameDialogs(temporary);
+    const SmokeDirectory temporary("battlechess-ui");
+    checkSavedGameDialogs(temporary.path);
     checkBoardSetup();
     checkCheckmateReset();
     checkStalemateReset();
-    checkPgnImportAndGifExport(temporary);
-    checkLichess(temporary);
+    checkPgnImportAndGifExport(temporary.path);
+    checkLichess(temporary.path);
     resetGame();
     performMenuAction(0, 4);
 }

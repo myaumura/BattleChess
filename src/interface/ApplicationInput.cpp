@@ -59,6 +59,11 @@ void Application::handleEvent(const SDL_Event &e) {
         handleTextKey(e.key.key, e.key.mod);
         return;
     }
+    if (e.type == SDL_EVENT_KEY_DOWN && ui.alertId == kGifSideAlert) {
+        if (!e.key.repeat)
+            gifSidePromptKey(e.key.key);
+        return;
+    }
     if (e.type == SDL_EVENT_KEY_DOWN && lichess.lobbyOpen && !ui.alertId) {
         lichessLobbyKey(e.key.key);
         return;
@@ -120,6 +125,10 @@ void Application::handlePointerRelease(int x, int y) {
         lichessLobbyRelease(x, y);
         return;
     }
+    if (ui.alertId == kGifSideAlert && !ui.textDialog.open) {
+        gifSidePromptRelease(x, y);
+        return;
+    }
     const auto *dialog = ui.textDialog.open ? findResourceDialog(ui.textDialog.resourceId,
                                                                  ResourceDialogKind::dialog)
                          : ui.alertId ? findResourceDialog(ui.alertId, ResourceDialogKind::alert)
@@ -145,8 +154,8 @@ void Application::handlePointerRelease(int x, int y) {
     int selectedMenu = ui.menu, selectedItem = ui.menuItem;
     int selectedSpeed = ui.speedMenuItem;
     closeMenu();
-    if (selectedMenu == kActionsMenu && selectedItem == kAnimationSpeedItem && selectedSpeed >= 0 &&
-        menuItemEnabled(kActionsMenu, kAnimationSpeedItem)) {
+    if (selectedMenu == kViewMenu && selectedItem == kAnimationSpeedItem && selectedSpeed >= 0 &&
+        menuItemEnabled(kViewMenu, kAnimationSpeedItem)) {
         animation.speed = 1 + selectedSpeed * 0.25;
         return;
     }
@@ -161,12 +170,17 @@ int Application::boardSquareAt(int x, int y) const {
     auto flatSquare = [&](int square) {
         return square >= 0 && ui.rotateFlat && !ui.editing ? 63 - square : square;
     };
-    if (dualView() && x >= logicalWidth)
+    if (!overBoard(x, y))
+        return -1;
+    if (dualView() && x >= columnLeft())
         return x >= flatViewOrigin() && x < flatViewOrigin() + kFlatViewWidth
                    ? flatSquare(presentation::hitSquare(x - flatViewOrigin() + kFlatViewLeft,
                                                         y - 20, true))
                    : -1;
-    int square = presentation::hitSquare(x, y - 20, ui.flat);
+    const int zoom = dualView() ? boardZoom : 1;
+    int square = presentation::hitSquare(x / zoom, (y - 20) / zoom, ui.flat);
+    if (!ui.flat && rotated3D() && square >= 0)
+        return 63 - square;
     return ui.flat ? flatSquare(square) : square;
 }
 
@@ -216,6 +230,8 @@ void Application::handlePointerPress(int x, int y) {
         }
         return;
     }
+    if (ui.alertId == kGifSideAlert)
+        return;
     if (ui.alertId) {
         auto *d = findResourceDialog(ui.alertId, ResourceDialogKind::alert);
         ui.dialogButton.press(*d, x, y);
@@ -260,11 +276,14 @@ void Application::handlePointerPress(int x, int y) {
         }
         return;
     }
-    if (dualView() && y >= 20 + original_content_height) {
-        handlePanelPress(x, y);
-        return;
+    if (dualView()) {
+        const PanelGeometry panel = panelGeometry();
+        if (x >= panel.left && y >= panel.top && y < panel.top + panel.height) {
+            handlePanelPress(x, y);
+            return;
+        }
     }
-    if (y >= 20 + original_content_height)
+    if (!overBoard(x, y))
         return;
     int display = boardSquareAt(x, y);
     if (ui.editing) {

@@ -71,6 +71,8 @@ struct ApplicationOptions {
     bool modemQuitWindow = false;
     bool smoke = false, check = false, flat = false, animationCheck = false, modemCheck = false;
     bool both = false;
+    // --rotate-3d: start with View → Rotate 3D Board Too switched on.
+    bool rotate3D = false;
 };
 
 /* Internal host interface. The UI and game state belong to the SDL thread; the
@@ -131,15 +133,19 @@ class Application {
     ModemCheckStage modemCheckStage = ModemCheckStage::localMove;
     Uint64 modemCheckDeadline = 0;
 
+    // In the dual view, enlarge the perspective board by a whole number of pixels.
+    int boardZoom = 1;
+    static constexpr int kMaxBoardZoom = 4;
+    Texture perspectiveTarget{nullptr, SDL_DestroyTexture};
+
     void requestQuit();
 
     // Menus
-    static constexpr int kActionsMenu = 7, kLichessMenu = 8;
+    static constexpr int kActionsMenu = 7, kLichessMenu = 8, kViewMenu = 9;
     static constexpr int kExportPgnItem = 0, kImportPgnItem = 1, kExportGifItem = 2;
-    static constexpr int kAnimationSpeedItem = 4, kBothBoardsItem = 5, kFullScreenItem = 6;
-    static constexpr int kIdleAnimationsItem = 7;
-    static constexpr int kCoordinatesItem = 8, kCapturedItem = 9, kRotateItem = 10,
-                         kAutoRotateItem = 11;
+    static constexpr int kAnimationSpeedItem = 0, kBothBoardsItem = 1, kFullScreenItem = 2;
+    static constexpr int kIdleAnimationsItem = 3, kCoordinatesItem = 4, kCapturedItem = 5;
+    static constexpr int kRotateItem = 6, kAutoRotateItem = 7, kRotate3DItem = 8;
     // Native Lichess menu rows.
     enum LichessItem {
         kLichessConnect = 0,
@@ -164,6 +170,28 @@ class Application {
     // Native alert commands beyond the original ones.
     static constexpr int kConfirmAcceptChallenge = 20, kConfirmAcceptDraw = 21, kConfirmResign = 22;
     static constexpr int kMenuWidth = 250;
+
+    // Native GIF side prompt, held in ui.alertId like the resource-backed alerts.
+    static constexpr int kGifSideAlert = 950;
+    bool gifFromBlack = false, gifPromptDefaultBlack = false;
+
+    bool largeLayout() const {
+        return dualView() && boardZoom > 1;
+    }
+    int dualCanvasWidth(int zoom) const;
+    int dualCanvasHeight(int zoom) const;
+    int columnLeft() const;
+    SDL_Rect perspectiveRect() const;
+    bool overBoard(int x, int y) const;
+
+    // The panel spans the boards at 1x and sits under the flat board at larger zooms.
+    struct PanelGeometry {
+        int left, top, width, height;
+        int movesLeft, movesRight, movesTop, movesRows;
+        int capturedTop;
+        bool stacked;
+    };
+    PanelGeometry panelGeometry() const;
     const OriginalMenu &menuResource(int index);
     bool menuVisible(int index) const;
     int menuHeadingX(int index) const;
@@ -188,6 +216,10 @@ class Application {
     void handlePointerRelease(int x, int y);
     void handlePointerPress(int x, int y);
     int boardSquareAt(int x, int y) const;
+    // The 3D board is drawn from Black's side (View → Rotate 3D Board Too).
+    bool rotated3D() const {
+        return ui.rotate3D && ui.rotateFlat && !ui.editing;
+    }
     void setBothBoards(bool on);
 
     // Saved games and exports
@@ -195,6 +227,11 @@ class Application {
     void exportPgnFile(fs::path path);
     void importPgnFile(const fs::path &path);
     void receiveFileResult(const FileResult &);
+    void openGifDialog();
+    void renderGifSidePrompt();
+    void gifSidePromptRelease(int x, int y);
+    void gifSidePromptKey(SDL_Keycode key);
+    void chooseGifSide(int choice);
     int exportGifFile(fs::path path);
 
     // Turn scheduling and remote play (ApplicationGame.cpp).
@@ -291,8 +328,6 @@ class Application {
 
     // Information panel and full screen (ApplicationPanel.cpp).
     int viewHeight() const;
-    int panelHeight() const;
-    int panelTextHeight() const;
     std::array<std::vector<uint8_t>, 2> capturedPieces() const;
     void renderCaptured(int top, int width);
     void renderBelowBoard();

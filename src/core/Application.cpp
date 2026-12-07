@@ -33,8 +33,11 @@ int runApplication(int argc, char **argv) {
             options.flat = true;
         else if (a == "--both")
             options.both = true;
+        else if (a == "--rotate-3d")
+            options.rotate3D = true;
         else if (a == "--help") {
-            std::cout << "--data PATH [--flat] [--both] [--smoke] [--check-assets] [--screenshot "
+            std::cout << "--data PATH [--flat] [--both] [--rotate-3d] [--smoke] [--check-assets] "
+                         "[--screenshot "
                          "FILE] [--serial DEVICE]\nClick a piece, then its destination. File / New "
                          "Game; Move / Take "
                          "Back, Replay, Force Move or Suggest Move.\nOriginal computer search; "
@@ -88,6 +91,7 @@ int runApplication(int argc, char **argv) {
     AnimationHost animation(rendererPtr, assets, options.data / "animation_pixels.bin",
                             randomState);
     animation.fast = options.smoke || options.animationCheck;
+    animation.mirror3D = options.rotate3D;
     if (options.animationCheck)
         return checkAnimation(animation, rendererPtr, options.screenshotPath);
     Application application(options, window.get(), rendererPtr, textures, animation, randomState);
@@ -109,6 +113,9 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
     require(SDL_SetRenderLogicalPresentation(rendererPtr, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED),
             "Use application canvas");
     lichess.offline = options.smoke;
+    // Fades redraw the whole window, so a zoomed 3D board and the panel stay in place.
+    animation.presentFrame = [this] { render(false); };
+    ui.rotate3D = options.rotate3D;
     applyLayout(false);
     if (options.both)
         setBothBoards(true);
@@ -117,6 +124,7 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
 
 Application::~Application() {
     SDL_RemoveEventWatch(redrawOnLiveResize, this);
+    animation.presentFrame = nullptr;
 }
 
 bool SDLCALL Application::redrawOnLiveResize(void *userdata, SDL_Event *event) {
@@ -150,7 +158,8 @@ void Application::requestQuit() {
 /* Native idle gate: wait for a quiet human turn on the perspective board. */
 bool Application::idleAllowed() const {
     const auto &session = gameState.session;
-    return !ui.flat && !ui.editing && !lichess.inGame && !animation.busy() && !session.pending &&
+    // Idle clips are positioned for the White-side perspective.
+    return !ui.flat && !rotated3D() && !ui.editing && !lichess.inGame && !animation.busy() && !session.pending &&
            !session.promotionWalk && !session.mateAnimationDone && session.promotion.empty() &&
            ui.menu < 0 && !ui.alertId && !ui.textDialog.open && !ui.fileWaiting &&
            !computer.busy() && !modem.busy() &&
@@ -159,7 +168,8 @@ bool Application::idleAllowed() const {
 }
 
 /* Native over-the-board rotation; no original entry point. The 2D board faces the
- * player at the Mac: the side to move when both sides are human, the human side against
+ * player at the Mac, as does the 3D board when enabled. Use the side to move when
+ * both sides are human, the human side against
  * the Mac, the player's colour on Lichess. It turns only between moves, never while a
  * move animates, and not during board setup. */
 void Application::updateAutoRotate() {

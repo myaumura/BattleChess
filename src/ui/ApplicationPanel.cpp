@@ -7,8 +7,10 @@
 #include <cstring>
 #include <string>
 
-/* Native side-by-side information panel; no original entry point. It sits under both
- * boards: game status on the left, the session's move list on the right. */
+/* Native side-by-side information panel; no original entry point. With the 3D board at
+ * its original size it sits under both boards: game status on the left, the session's
+ * move list on the right. With a zoomed 3D board it is stacked in the right column under
+ * the 2D board: status above, moves below. */
 
 namespace {
     constexpr int kPanelPadding = 8, kRowHeight = 18, kStatusWidth = 200, kTokenGap = 6;
@@ -19,18 +21,36 @@ namespace {
 } // namespace
 
 int Application::viewHeight() const {
-    return 20 + original_content_height +
-           (dualView()        ? panelHeight()
-            : ui.showCaptured ? kCapturedHeight
-                              : 0);
+    if (dualView())
+        return dualCanvasHeight(boardZoom) + fillHeight;
+    return 20 + original_content_height + (ui.showCaptured ? kCapturedHeight : 0);
 }
 
-int Application::panelHeight() const {
-    return panelTextHeight() + (ui.showCaptured ? kCapturedHeight : 0);
-}
-
-int Application::panelTextHeight() const {
-    return kPanelHeight + fillHeight;
+Application::PanelGeometry Application::panelGeometry() const {
+    PanelGeometry g{};
+    const int boardsBottom = 20 + original_content_height;
+    if (!largeLayout()) {
+        g.left = 0;
+        g.top = boardsBottom;
+        g.width = viewWidth();
+        g.height = kPanelHeight + fillHeight;
+        g.movesLeft = kStatusWidth + kPanelPadding;
+        g.movesTop = g.top + kPanelPadding;
+        g.capturedTop = g.top + g.height;
+    } else {
+        g.stacked = true;
+        g.left = columnLeft();
+        g.top = boardsBottom;
+        g.width = viewWidth() - g.left;
+        g.capturedTop = 20 + perspectiveRect().h + fillHeight;
+        g.height = g.capturedTop - g.top;
+        g.movesLeft = g.left + kPanelPadding;
+        // Five status rows, then a divider, then the moves.
+        g.movesTop = g.top + 2 * kPanelPadding + 5 * kRowHeight + kPanelPadding;
+    }
+    g.movesRight = g.left + g.width - kPanelPadding;
+    g.movesRows = std::max(0, (g.top + g.height - kPanelPadding - g.movesTop) / kRowHeight);
+    return g;
 }
 
 /* Native captured-pieces list; no original entry point. Each committed move removes at
@@ -141,7 +161,8 @@ const std::vector<std::string> &Application::panelMoves() {
 std::vector<Application::PanelToken> Application::panelTokens() {
     const auto &moves = panelMoves();
     std::vector<PanelToken> tokens;
-    const int left = kStatusWidth + kPanelPadding, right = viewWidth() - kPanelPadding;
+    const PanelGeometry geometry = panelGeometry();
+    const int left = geometry.movesLeft, right = geometry.movesRight;
     int x = left, row = 0;
     bool blackFirst = !panelLine.empty() && panelLine.front().position.side;
     size_t i = 0;
@@ -168,7 +189,7 @@ std::vector<Application::PanelToken> Application::panelTokens() {
         }
         x += kTokenGap;
     }
-    const int visible = (panelTextHeight() - 2 * kPanelPadding) / kRowHeight; // Text rows.
+    const int visible = geometry.movesRows;
     int currentRow = 0;
     for (auto &token : tokens)
         if (token.ply == int(gameState.session.past.size()) - 1)
@@ -187,15 +208,23 @@ void Application::renderPanel() {
     if (!dualView())
         return;
     // (Below the single board, renderBelowBoard draws only the captured strip.)
-    const int top = 20 + original_content_height, width = viewWidth();
+    const PanelGeometry g = panelGeometry();
+    const int top = g.top;
     setGrayscale(rendererPtr, 255);
-    drawRectangle(rendererPtr, 0, top, width, panelHeight());
+    drawRectangle(rendererPtr, g.left, top, g.width, g.height);
     setGrayscale(rendererPtr, 0);
-    drawRectangle(rendererPtr, 0, top, width, 1);
-    drawRectangle(rendererPtr, kStatusWidth, top + kPanelPadding, 1,
-                  panelTextHeight() - 2 * kPanelPadding);
+    drawRectangle(rendererPtr, g.left, top, g.width, 1);
+    if (g.stacked) {
+        // The column's left edge continues the seam beside the zoomed 3D board.
+        drawRectangle(rendererPtr, g.left, top, 1, g.height);
+        drawRectangle(rendererPtr, g.left + kPanelPadding, g.movesTop - kPanelPadding,
+                      g.width - 2 * kPanelPadding, 1);
+    } else
+        drawRectangle(rendererPtr, kStatusWidth, top + kPanelPadding, 1,
+                      g.height - 2 * kPanelPadding);
     const int textOffset = chicago_available ? 0 : 4;
     auto rowY = [&](int row) { return top + kPanelPadding + row * kRowHeight; };
+    auto moveY = [&](int row) { return g.movesTop + row * kRowHeight; };
 
     // Status: outcome or side to move, computer activity, players and level.
     const char *side = gameState.session.game.position.side ? "Black" : "White";
@@ -233,12 +262,13 @@ void Application::renderPanel() {
         lines[4] = "Lichess " + lichess.speed + ", animations " + lichessPolicyName(lichess.policy);
     }
     for (int row = 0; row < 5; ++row)
-        drawSystemText(rendererPtr, kPanelPadding, rowY(row) + textOffset, lines[row].c_str());
+        drawSystemText(rendererPtr, g.left + kPanelPadding, rowY(row) + textOffset,
+                       lines[row].c_str());
 
     // Moves: the last committed move inverted, moves Replay would restore in gray.
     const int current = int(gameState.session.past.size()) - 1;
     for (const auto &token : panelTokens()) {
-        int y = rowY(token.row);
+        int y = moveY(token.row);
         bool highlighted = token.ply >= 0 && token.ply == current;
         if (highlighted) {
             setGrayscale(rendererPtr, 0);
@@ -248,15 +278,15 @@ void Application::renderPanel() {
         drawSystemText(rendererPtr, token.x, y + textOffset, token.text.c_str());
     }
     if (ui.showCaptured)
-        renderCaptured(top + panelTextHeight(), width);
+        renderCaptured(g.capturedTop, viewWidth());
 }
 
 /* Clicking a move shows the position after it, stepping through Take Back or Replay
  * so the session history behaves exactly as with the menu commands. */
 void Application::handlePanelPress(int x, int y) {
-    const int top = 20 + original_content_height;
+    const int movesTop = panelGeometry().movesTop;
     for (const auto &token : panelTokens()) {
-        int tokenY = top + kPanelPadding + token.row * kRowHeight;
+        int tokenY = movesTop + token.row * kRowHeight;
         if (token.ply < 0 || x < token.x - 2 || x >= token.x + token.width + 2 || y < tokenY ||
             y >= tokenY + kRowHeight)
             continue;

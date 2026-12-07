@@ -114,10 +114,12 @@ uint32_t AnimationHost::standing(void *, uint8_t displayByte, int flat) {
 // Native platform adapter (no direct original address): check whether the current scene can
 // preserve its sprite state for a move.
 bool AnimationHost::displays(const recoveredCore::Position &position, bool flat) const {
-    if (!ready || scene.flat != flat)
+    bool mirrored = mirror3D && !flat;
+    if (!ready || scene.flat != flat || sceneMirrored != mirrored)
         return false;
     uint8_t board[64];
-    recoveredCore::setupDisplayBoard(&position, board);
+    recoveredCore::Position shown = mirrored ? mirroredPosition(position) : position;
+    recoveredCore::setupDisplayBoard(&shown, board);
     for (int i = 0; i < 64; ++i)
         if ((board[i] & 0x47) != (scene.board[i] & 0x47))
             return false;
@@ -130,18 +132,25 @@ void AnimationHost::begin(const recoveredCore::Position &position, game::BCMove 
     if (running)
         throw std::runtime_error("Animation already active");
     bool preserve = displays(position, flat);
+    bool mirrored = mirror3D && !flat;
     if (!preserve) {
         animation::reset(&scene);
         scene.flat = flat;
-        recoveredCore::setupDisplayBoard(&position, scene.board);
+        recoveredCore::Position shown = mirrored ? mirroredPosition(position) : position;
+        recoveredCore::setupDisplayBoard(&shown, scene.board);
     }
+    // Split in real board space: castling picks its rook by file, which mirroring changes.
     moveCount = animationPlan::splitMove(move, subMoves);
     if (!moveCount)
         throw std::runtime_error("Invalid animation move");
+    if (mirrored)
+        for (size_t i = 0; i < moveCount; ++i)
+            subMoves[i] = mirroredMove(subMoves[i]);
+    sceneMirrored = mirrored;
     moveIndex = 0;
     running = true;
     ready = true;
-    originalMove = move;
+    originalMove = mirrored ? mirroredMove(move) : move;
     plan(preserve);
     previousHostTicks = scene.previousTicks;
     pendingTicks = 0;
@@ -403,6 +412,25 @@ void AnimationHost::drawFrame(unsigned frame, bool white, int x, int y) {
     checkSDL(SDL_RenderTexture(renderer, texture, nullptr, &destination), "Idle frame");
 }
 
+recoveredCore::Position AnimationHost::mirroredPosition(const recoveredCore::Position &position) {
+    recoveredCore::Position mirrored{};
+    for (unsigned square = 0; square < 0x78; ++square)
+        if (!(square & 0x88)) {
+            recoveredCore::Square cell = position.board[square];
+            cell.side ^= 1;
+            mirrored.board[0x77 - square] = cell;
+        }
+    mirrored.side = position.side ^ 1;
+    mirrored.opponent = position.opponent ^ 1;
+    return mirrored;
+}
+
+game::BCMove AnimationHost::mirroredMove(game::BCMove move) {
+    move.to = uint16_t(0x77 - move.to);
+    move.from = uint16_t(0x77 - move.from);
+    return move;
+}
+
 int AnimationHost::mirrorFlatAxis(int value, bool vertical) {
     const int *anchors = vertical ? flat_y : flat_x; // First row of flat_x: the columns.
     int segment = 0;
@@ -419,7 +447,8 @@ void AnimationHost::drawSprite(unsigned spriteIndex) {
     int savedFadingSprite = fadingSprite;
     if (int(spriteIndex) != fadingSprite)
         fadingSprite = -1;
-    auto *texture = getTexture(sprite.frame, sprite.color);
+    // A mirrored scene swapped the sides for planning; draw each piece in its real color.
+    auto *texture = getTexture(sprite.frame, sprite.color ^ unsigned(sceneMirrored && !scene.flat));
     bool temporaryTexture = fadingSprite >= 0;
     fadingSprite = savedFadingSprite;
     int x = sprite.x, y = sprite.y;
@@ -469,8 +498,12 @@ void AnimationHost::shuffleFadeMasks() {
 
 void AnimationHost::presentFadeFrame() {
     auto begin = SDL_GetTicks();
-    draw();
-    checkSDL(SDL_RenderPresent(renderer), "Fade present");
+    if (presentFrame)
+        presentFrame();
+    else {
+        draw();
+        checkSDL(SDL_RenderPresent(renderer), "Fade present");
+    }
     auto elapsed = SDL_GetTicks() - begin;
     unsigned delay = unsigned(167 / playbackSpeed());
     if (elapsed < delay)

@@ -27,14 +27,17 @@ const OriginalMenu &Application::menuResource(int index) {
     }
     if (index == kActionsMenu) {
         static constexpr OriginalItem items[] = {
-            {"Export PGN...", 'E'},   {"Import PGN...", 'I'},
-            {"Export GIF...", 'G'},   {"-", 0},
-            {"Animation Speed", 0},   {"Show Both Boards", 0},
-            {"Enter Full Screen", 0}, {"Idle Animations", 0},
-            {"Show Coordinates", 0},  {"Show Captured Pieces", 0},
-            {"Rotate 2D Board", 0},   {"Rotate for Player to Move", 0}};
+            {"Export PGN...", 'E'}, {"Import PGN...", 'I'}, {"Export GIF...", 'G'}};
         static constexpr OriginalMenu actions{0, "Actions", items, int(std::size(items))};
         return actions;
+    }
+    if (index == kViewMenu) {
+        static constexpr OriginalItem items[] = {
+            {"Animation Speed", 0}, {"Show Both Boards", 0},          {"Enter Full Screen", 0},
+            {"Idle Animations", 0}, {"Show Coordinates", 0},          {"Show Captured Pieces", 0},
+            {"Rotate Board", 0},    {"Rotate for Player to Move", 0}, {"Rotate 3D Board Too", 0}};
+        static constexpr OriginalMenu view{0, "View", items, int(std::size(items))};
+        return view;
     }
     for (auto &m : original_menus)
         if (m.id == ui.menuIds[index])
@@ -52,20 +55,23 @@ bool Application::menuItemEnabled(int m, int item) {
         return m == 5 && item >= 0 && item < 3;
     if (m == kLichessMenu)
         return lichessMenuVisible() && lichessItemEnabled(item);
-    const bool boardAid = item == kCoordinatesItem || item == kCapturedItem ||
-                          (item == kRotateItem && !ui.autoRotate) || item == kAutoRotateItem;
+    if (m == kActionsMenu)
+        return item == kExportPgnItem ||
+               (!lichess.inGame &&
+                (item == kImportPgnItem || (item == kExportGifItem && !computer.busy())));
+    if (m == kViewMenu) {
+        const bool boardAid = item == kCoordinatesItem || item == kCapturedItem ||
+                              (item == kRotateItem && !ui.autoRotate) || item == kAutoRotateItem ||
+                              item == kRotate3DItem;
+        return boardAid || item == kFullScreenItem ||
+               (item == kIdleAnimationsItem && !lichess.inGame) ||
+               ((item == kAnimationSpeedItem || item == kBothBoardsItem) &&
+                (lichess.inGame || !computer.busy()));
+    }
     // Keep engine assistance and commands that change the position off during online play.
     if (lichess.inGame)
         return (m == 0 && item == 6) || (m == 2 && (item == 0 || (item == 1 && !ui.bothBoards))) ||
-               (m == kActionsMenu &&
-                (item == kExportPgnItem || item == kAnimationSpeedItem || item == kBothBoardsItem ||
-                 item == kFullScreenItem || boardAid)) ||
                (m == 4 && item == 0);
-    if (m == kActionsMenu)
-        return boardAid || item == kExportPgnItem || item == kImportPgnItem ||
-               item == kFullScreenItem || item == kIdleAnimationsItem ||
-               (!computer.busy() &&
-                (item == kExportGifItem || item == kAnimationSpeedItem || item == kBothBoardsItem));
     if (computer.busy())
         return (m == 1 && item == 0) || (m == 0 && (item == 0 || item == 1 || item == 6)) ||
                (m == 2 && (item == 2 || item == 3 || item == 5 || item == 6));
@@ -124,9 +130,11 @@ void Application::performMenuAction(int m, int item) {
         if (item == kImportPgnItem)
             openFileDialog(FileOperation::importPgn);
         if (item == kExportGifItem)
-            openFileDialog(FileOperation::exportGif);
+            openGifDialog();
+    }
+    if (m == kViewMenu) {
         if (item == kAnimationSpeedItem) {
-            ui.menu = kActionsMenu;
+            ui.menu = kViewMenu;
             ui.menuItem = kAnimationSpeedItem;
             ui.menuSticky = true;
         }
@@ -144,6 +152,10 @@ void Application::performMenuAction(int m, int item) {
         }
         if (item == kAutoRotateItem)
             ui.autoRotate = !ui.autoRotate;
+        if (item == kRotate3DItem) {
+            ui.rotate3D = !ui.rotate3D;
+            gameState.session.selected = -1;
+        }
         if (item == kCapturedItem) {
             ui.showCaptured = !ui.showCaptured;
             applyLayout(true);
@@ -265,8 +277,7 @@ bool Application::menuVisible(int index) const {
 }
 
 int Application::menuHeadingX(int index) const {
-    return ui
-        .menuX[index == kActionsMenu && !modem.connected() && !lichessMenuVisible() ? 6 : index];
+    return ui.menuX[index];
 }
 
 int Application::menuLeft(int index) const {
@@ -287,7 +298,7 @@ int Application::menuHeadingAt(int x, int y) {
 
 SDL_Rect Application::speedMenuBounds() const {
     constexpr int width = 128;
-    const int left = menuLeft(kActionsMenu);
+    const int left = menuLeft(kViewMenu);
     const int right = left + kMenuWidth - 1;
     return {right + width <= viewWidth() ? right : left - width + 1, 22 + kAnimationSpeedItem * 18,
             width, 5 * 18 + 4};
@@ -306,8 +317,8 @@ void Application::trackMenu(int x, int y) {
     if (heading >= 0)
         ui.menu = heading;
     ui.speedMenuItem = -1;
-    if (ui.menu == kActionsMenu && ui.menuItem == kAnimationSpeedItem &&
-        menuItemEnabled(kActionsMenu, kAnimationSpeedItem)) {
+    if (ui.menu == kViewMenu && ui.menuItem == kAnimationSpeedItem &&
+        menuItemEnabled(kViewMenu, kAnimationSpeedItem)) {
         auto bounds = speedMenuBounds();
         if (x >= bounds.x && x < bounds.x + bounds.w && y >= bounds.y && y < bounds.y + bounds.h) {
             if (y >= bounds.y + 2 && y < bounds.y + 2 + 5 * 18)

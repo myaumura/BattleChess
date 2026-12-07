@@ -71,15 +71,19 @@ Click a piece, then its destination. The menus provide new game, open/save, take
 
 Command/Ctrl+N, O, S, B, R, and Q access the corresponding menu actions. Command/Ctrl+F forces a computer move; Command/Ctrl+M suggests a move. Open menus with a click or by pressing, dragging and releasing. Escape dismisses a menu or selection. `--flat` starts with the flat board, and `--serial DEVICE` connects a POSIX serial device. `--help` lists application options.
 
-Actions → Export PGN… (Command/Ctrl+E) writes the session's recorded moves. Games started from a custom position include a FEN tag. Actions → Import PGN… (Command/Ctrl+I) loads the first game's main line for Take Back and Replay. Actions → Export GIF… (Command/Ctrl+G) records the current session's move animations.
+Actions → Export PGN… (Command/Ctrl+E) writes the session's recorded moves. Games started from a custom position include a FEN tag. Actions → Import PGN… (Command/Ctrl+I) loads the first game's main line for Take Back and Replay. Actions → Export GIF… (Command/Ctrl+G) records the current session's move animations from the chosen side.
 
-Actions → Show Both Boards places the perspective and flat views beside the game record. Actions → Enter Full Screen toggles full screen, also available via F11. GIF export records the perspective board independently of the current view.
+View → Show Both Boards places the perspective and flat views beside the game record. View → Enter Full Screen toggles full screen, also available via F11.
 
-Actions includes toggles for coordinates and captured pieces, plus manual or turn-based rotation of the flat board.
+View includes toggles for coordinates and captured pieces. **Rotate Board** turns the flat
+board to face Black. **Rotate for Player to Move** follows the current player in a local
+two-player game or your side in a computer or online game. **Rotate 3D Board Too** also turns
+the perspective board, including move and combat animations. The `--rotate-3d` flag enables
+this option at startup.
 
-Actions → Idle Animations opts into recovered bishop fidgets during quiet human turns. The native scheduler uses a separate random stream.
+View → Idle Animations opts into recovered bishop fidgets during quiet human turns. The native scheduler uses a separate random stream.
 
-Actions → Animation Speed opens a submenu with 1x (original timing), 1.25x, 1.5x, 1.75x, and 2x for movement, combat, and capture fades. Hover or click Animation Speed, then release over a speed to select it. The selected speed lasts for the current application session and is independent of the computer's thinking time.
+View → Animation Speed opens a submenu with 1x (original timing), 1.25x, 1.5x, 1.75x, and 2x for movement, combat, and capture fades. Hover or click Animation Speed, then release over a speed to select it. The selected speed lasts for the current application session and is independent of the computer's thinking time.
 
 ## Lichess
 

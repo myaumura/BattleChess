@@ -4,9 +4,7 @@
 #include "Adjudication.h"
 #include "AnimationPlan.h"
 #include "ui/components/MacBitmapFont.h"
-#include <cstdlib>
 #include <stdexcept>
-#include <unistd.h>
 
 namespace {
     constexpr int kGifScale = 2;
@@ -17,7 +15,89 @@ namespace {
     // Refresh the progress dialog at most this often, in milliseconds.
     constexpr Uint64 kProgressInterval = 50;
     constexpr int kProgressWidth = 260, kProgressHeight = 76, kBarWidth = 228, kBarHeight = 12;
+    constexpr int kSideWidth = 300, kSideHeight = 92, kSideButtonWidth = 64, kSideButtonHeight = 20;
+
+    SDL_Rect sidePromptBox(int viewWidth) {
+        return {(viewWidth - kSideWidth) / 2, 20 + (320 - kSideHeight) / 2, kSideWidth,
+                kSideHeight};
+    }
+
+    // Buttons left to right: Cancel, White, Black; index 0..2 matches chooseGifSide.
+    SDL_Rect sidePromptButton(SDL_Rect box, int index) {
+        const int right = box.x + box.w - 14;
+        return {right - (3 - index) * kSideButtonWidth - (2 - index) * 12,
+                box.y + box.h - kSideButtonHeight - 12, kSideButtonWidth, kSideButtonHeight};
+    }
 } // namespace
+
+/* Native GIF export entry; no original entry point. First ask which side the 3D board is
+ * shown from (the native save panel cannot carry the choice), defaulting to the side the
+ * board is currently viewed from. */
+void Application::openGifDialog() {
+    ui.dialogButton.cancel();
+    gifPromptDefaultBlack = ui.flat && !ui.bothBoards ? ui.rotateFlat : rotated3D();
+    ui.alertId = kGifSideAlert;
+    ui.confirmAction = 0;
+}
+
+/* Native side prompt, drawn in the window's Mac style like the Lichess prompts. */
+void Application::renderGifSidePrompt() {
+    SDL_Rect box = sidePromptBox(viewWidth());
+    setGrayscale(rendererPtr, 0);
+    drawRectangle(rendererPtr, box.x, box.y, box.w, box.h);
+    setGrayscale(rendererPtr, 255);
+    drawRectangle(rendererPtr, box.x + 1, box.y + 1, box.w - 2, box.h - 2);
+    setGrayscale(rendererPtr, 0);
+    drawRectangle(rendererPtr, box.x + 3, box.y + 3, box.w - 6, box.h - 6, false);
+    drawRectangle(rendererPtr, box.x + 4, box.y + 4, box.w - 8, box.h - 8, false);
+    const int offset = chicago_available ? 0 : 4;
+    drawSystemText(rendererPtr, box.x + 14, box.y + 12 + offset, "Export the GIF from which side?");
+    drawSystemText(rendererPtr, box.x + 14, box.y + 30 + offset,
+                   "The 3D board is shown from that side.");
+    const char *labels[] = {"Cancel", "White", "Black"};
+    const int preferred = gifPromptDefaultBlack ? 2 : 1;
+    for (int i = 0; i < 3; ++i) {
+        SDL_Rect rect = sidePromptButton(box, i);
+        drawRectangle(rendererPtr, rect.x, rect.y, rect.w, rect.h, false);
+        if (i == preferred)
+            drawRectangle(rendererPtr, rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 6, false);
+        drawSystemText(rendererPtr, rect.x + (rect.w - systemTextWidth(labels[i])) / 2,
+                       rect.y + 2 + offset, labels[i]);
+    }
+}
+
+void Application::gifSidePromptRelease(int x, int y) {
+    SDL_Rect box = sidePromptBox(viewWidth());
+    for (int i = 0; i < 3; ++i) {
+        SDL_Rect r = sidePromptButton(box, i);
+        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
+            chooseGifSide(i);
+            return;
+        }
+    }
+}
+
+/* Return picks the outlined button, Escape cancels, W and B pick a side. */
+void Application::gifSidePromptKey(SDL_Keycode key) {
+    if (key == SDLK_RETURN || key == SDLK_KP_ENTER)
+        chooseGifSide(gifPromptDefaultBlack ? 2 : 1);
+    else if (key == SDLK_ESCAPE)
+        chooseGifSide(0);
+    else if (key == SDLK_W)
+        chooseGifSide(1);
+    else if (key == SDLK_B)
+        chooseGifSide(2);
+}
+
+/* Close the side prompt; on a side, open the native GIF picker with the saved game's name. */
+void Application::chooseGifSide(int choice) {
+    ui.dialogButton.cancel();
+    ui.alertId = 0;
+    if (choice == 0)
+        return;
+    gifFromBlack = choice == 2;
+    openFileDialog(FileOperation::exportGif);
+}
 
 /* Native GIF export; no original entry point. Replay the session's moves offscreen
  * through the recovered 3D animations, with progress over the live board. */
@@ -30,19 +110,6 @@ int Application::exportGifFile(fs::path path) {
     }
 
     try {
-        // Publish only after the writer closes, so a failed recording leaves the destination intact.
-        std::string temporary = (path.parent_path() / ".battlechess-gif-XXXXXX").string();
-        if (!mkdtemp(temporary.data()))
-            throw std::runtime_error("Unable to create GIF staging directory");
-        struct RemoveTemporary {
-            const std::string &directory;
-            ~RemoveTemporary() {
-                std::error_code error;
-                fs::remove_all(directory, error);
-            }
-        } cleanup{temporary};
-        const fs::path recordingPath = fs::path(temporary) / "recording.gif";
-
         const int width = logicalWidth, height = original_content_height;
         Texture target(SDL_CreateTexture(rendererPtr, SDL_PIXELFORMAT_RGBA32,
                                          SDL_TEXTUREACCESS_TARGET, width, 20 + height),
@@ -70,8 +137,9 @@ int Application::exportGifFile(fs::path path) {
         uint32_t recordingRandomState = 1;
         AnimationHost recording(rendererPtr, options.data / "assets",
                                 options.data / "animation_pixels.bin", recordingRandomState);
+        recording.mirror3D = gifFromBlack;
         GIFWriter gif;
-        if (!gif.open(recordingPath, width * kGifScale, height * kGifScale))
+        if (!gif.open(path, width * kGifScale, height * kGifScale))
             throw std::runtime_error("Unable to open temporary GIF");
         const int gifWidth = width * kGifScale, gifHeight = height * kGifScale;
         std::vector<uint8_t> gray(size_t(gifWidth) * gifHeight);
@@ -186,7 +254,6 @@ int Application::exportGifFile(fs::path path) {
         showProgress(movesDone, true);
         if (!gif.close())
             throw std::runtime_error("Unable to write GIF");
-        fs::rename(recordingPath, path);
         return gif.framesWritten();
     } catch (const std::runtime_error &error) {
         SDL_Log("GIF export: %s", error.what());
