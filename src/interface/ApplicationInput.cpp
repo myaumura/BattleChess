@@ -32,6 +32,9 @@ void Application::handleEvent(const SDL_Event &e) {
                 "Cursor conversion");
         trackMenu(int(ui.mouseX), int(ui.mouseY));
     }
+    // Any click or key press ends an idle clip and restarts the quiet period.
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_KEY_DOWN)
+        idle.interrupt(SDL_GetTicks());
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
         float x, y;
         require(SDL_RenderCoordinatesFromWindow(rendererPtr, e.button.x, e.button.y, &x, &y),

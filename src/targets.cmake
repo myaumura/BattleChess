@@ -37,6 +37,7 @@ if(BC_BUILD_APP)
     add_library(animation_host STATIC
         src/audio/AnimationAudio.cpp
         src/drawing/AnimationHost.cpp
+        src/features/idle/IdleAnimator.cpp
         "${BC_DATA_DIR}/animation_data.hpp"
     )
 

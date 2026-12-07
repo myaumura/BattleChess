@@ -160,8 +160,15 @@ void Application::renderBoardView(bool viewFlat, bool primary) {
     bool originalScene = primary && (animation.busy() || gameState.session.promotionWalk ||
                                      gameState.session.mateAnimationDone ||
                                      animation.displays(gameState.session.game.position, viewFlat));
-    if (originalScene)
-        animation.draw(false);
+    // Replace the resting bishop at its current depth, including in the cached move scene.
+    auto idleFrame = primary && !viewFlat && !ui.editing && !animation.busy() ? idle.current()
+                                                                            : std::nullopt;
+    if (originalScene) {
+        if (idleFrame)
+            animation.draw(false, idleFrame->square, idleFrame->frame);
+        else
+            animation.draw(false);
+    }
     const recoveredCore::Position &shown = ui.editing ? ui.setup.position
                                            : primary  ? gameState.session.game.position
                                                       : flatViewPosition();
@@ -174,6 +181,11 @@ void Application::renderBoardView(bool viewFlat, bool primary) {
                 int i = row * 8 + col;
                 if (!display[i])
                     continue;
+                if (idleFrame && idleFrame->square == i) {
+                    animation.drawFrame(idleFrame->frame, idleFrame->white, perspective_x[i],
+                                        perspective_y[row]);
+                    continue;
+                }
                 int shape = (viewFlat ? flat_shapes : perspective_shapes)[display[i] & 63] - 17;
                 int count =
                     viewFlat ? int(std::size(flat_piece_shapes)) : int(std::size(standing_shapes));
@@ -257,7 +269,8 @@ void Application::renderMenus() {
                                   i == 5 + gameState.settings.blackPlayer)) ||
                 (ui.menu == 3 && i == gameState.settings.level) ||
                 (ui.menu == 6 && i == 2 && gameState.autoAnswer) ||
-                (ui.menu == kActionsMenu && i == kBothBoardsItem && ui.bothBoards))
+                (ui.menu == kActionsMenu && i == kBothBoardsItem && ui.bothBoards) ||
+                (ui.menu == kActionsMenu && i == kIdleAnimationsItem && idle.enabled()))
                 drawSystemText(rendererPtr, left + 4, (chicago_available ? 22 : 26) + i * 18, "+");
             drawSystemText(rendererPtr, left + 16, (chicago_available ? 22 : 26) + i * 18, label);
             if (ui.menu == kActionsMenu && i == kAnimationSpeedItem) {

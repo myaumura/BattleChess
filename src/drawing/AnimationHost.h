@@ -20,7 +20,7 @@ class AnimationHost {
 
     void begin(const recoveredCore::Position &position, game::BCMove move, bool flat);
     void tick(uint32_t ticks);
-    void draw(bool backdrop = true);
+    void draw(bool backdrop = true, int idleSquare = -1, unsigned idleFrame = 0);
     bool displays(const recoveredCore::Position &position, bool flat) const;
     void cancel();
     // Native platform adapter (no direct original address): playback still owns the move.
@@ -29,6 +29,11 @@ class AnimationHost {
     }
     // Drive playback without delays, optionally capturing each animation step.
     void finishImmediately(const std::function<void()> &afterStep = {});
+    // Draw one unfaded catalog frame at the same board anchor used by sprites.
+    void drawFrame(unsigned frame, bool white, int x, int y);
+    uint32_t sharedRandomState() const {
+        return randomState;
+    }
 
     bool soundEnabled = true;
     bool fast = false;

@@ -7,6 +7,7 @@
 #include "system/SDLHelpers.h"
 #include "ui/UIState.h"
 #include "drawing/AnimationHost.h"
+#include "features/idle/IdleAnimator.h"
 #include "management/ComputerPlayer.h"
 #include "management/ModemHost.h"
 #include "original.hpp"
@@ -41,6 +42,7 @@ class Application {
     ModemHost modem;
     Cursor blockedCursor, thinkingCursor, checkedCursor;
     UIState ui;
+    IdleAnimator idle;
 
     int presentedWidth = 0, presentedHeight = 0;
     int presentedOutputWidth = 0, presentedOutputHeight = 0;
@@ -81,6 +83,7 @@ class Application {
     static constexpr int kActionsMenu = 7;
     static constexpr int kExportPgnItem = 0, kImportPgnItem = 1, kExportGifItem = 2;
     static constexpr int kAnimationSpeedItem = 4, kBothBoardsItem = 5, kFullScreenItem = 6;
+    static constexpr int kIdleAnimationsItem = 7;
     static constexpr int kMenuWidth = 250;
     const OriginalMenu &menuResource(int index);
     bool menuVisible(int index) const;
@@ -123,6 +126,8 @@ class Application {
     void sendEnding();
     void finishTurn();
     void updateComputer();
+    bool idleAllowed() const;
+    void updateIdle();
     void updateModem();
 
     // Board, menus and dialogs (ApplicationRender.cpp).
@@ -152,6 +157,7 @@ class Application {
     void checkSmoke();
     void checkBothBoards();
     void checkMovePanel();
+    void checkIdleAnimations();
     void checkPgnImportAndGifExport(const fs::path &directory);
     void checkModemLocalMove();
     void checkModemRemoteMove();

@@ -6,7 +6,7 @@ Unofficial C++ recompilation of Battle Chess for Macintosh (1991), originally wr
 
 The C++17 core translates recovered Macintosh move rules, opening-book traversal, evaluation, search, save format, and animation logic. The C++17 host replaces the Macintosh Toolbox with SDL3 and native file dialogs. This is a reverse-engineering project, not a clean-room implementation or an official release.
 
-Implemented features include human/computer play, perspective and flat boards, movement and combat animations, promotion, board setup, save/load, move suggestions, and POSIX serial play. Full original-game parity remains incomplete: automatic idle triggers, original save/modem interoperability, and complete animation, audio, and computer-play comparisons still need verification.
+Implemented features include human/computer play, perspective and flat boards, movement and combat animations, promotion, board setup, save/load, move suggestions, and POSIX serial play. Full original-game parity remains incomplete: original idle-animation reachability, original save/modem interoperability, and complete animation, audio, and computer-play comparisons still need verification.
 
 ## Screenshots
 
@@ -74,6 +74,8 @@ Command/Ctrl+N, O, S, B, R, and Q access the corresponding menu actions. Command
 Actions → Export PGN… (Command/Ctrl+E) writes the session's recorded moves. Games started from a custom position include a FEN tag. Actions → Import PGN… (Command/Ctrl+I) loads the first game's main line for Take Back and Replay. Actions → Export GIF… (Command/Ctrl+G) records the current session's move animations.
 
 Actions → Show Both Boards places the perspective and flat views beside the game record. Actions → Enter Full Screen toggles full screen, also available via F11. GIF export records the perspective board independently of the current view.
+
+Actions → Idle Animations opts into recovered bishop fidgets during quiet human turns. The native scheduler uses a separate random stream.
 
 Actions → Animation Speed opens a submenu with 1x (original timing), 1.25x, 1.5x, 1.75x, and 2x for movement, combat, and capture fades. Hover or click Animation Speed, then release over a speed to select it. The selected speed lasts for the current application session and is independent of the computer's thinking time.
 

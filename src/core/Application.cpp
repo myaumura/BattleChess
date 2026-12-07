@@ -2,6 +2,7 @@
 #include "core/ApplicationInternal.h"
 #include "drawing/LaunchScreen.h"
 #include "ui/MacCursor.h"
+#include "Adjudication.h"
 #include <iostream>
 #include <stdexcept>
 
@@ -101,7 +102,8 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
       modem(options.serialPath),
       blockedCursor(loadCursor(options.data / "assets/raw/System_CURS_4.bin")),
       thinkingCursor(loadCursor(options.data / "assets/raw/CURS_400.bin")),
-      checkedCursor(loadCursor(options.data / "assets/raw/CURS_401.bin")), ui(options.flat) {
+      checkedCursor(loadCursor(options.data / "assets/raw/CURS_401.bin")), ui(options.flat),
+      idle(options.smoke ? 1u : uint32_t(SDL_GetTicksNS())) {
     require(options.serialPath.empty() || modem.connected(), "Open serial device");
     fileEvent = registerFileDialogEvent();
     require(SDL_SetRenderLogicalPresentation(rendererPtr, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED),
@@ -144,6 +146,25 @@ void Application::requestQuit() {
         running = false;
 }
 
+/* Native idle gate: wait for a quiet human turn on the perspective board. */
+bool Application::idleAllowed() const {
+    const auto &session = gameState.session;
+    return !ui.flat && !ui.editing && !animation.busy() && !session.pending &&
+           !session.promotionWalk && !session.mateAnimationDone && session.promotion.empty() &&
+           ui.menu < 0 && !ui.alertId && !ui.textDialog.open && !ui.fileWaiting &&
+           !computer.busy() && !modem.busy() &&
+           playerForSide(gameState.settings, session.game.position.side) == 0 &&
+           adjudication::adjudicate(session.game) == adjudication::Outcome::ongoing;
+}
+
+void Application::updateIdle() {
+    if (!idle.enabled())
+        return;
+    uint8_t display[64];
+    recoveredCore::setupDisplayBoard(&gameState.session.game.position, display);
+    idle.update(SDL_GetTicks(), idleAllowed(), display, animation.speed);
+}
+
 int Application::run() {
     modemCheckDeadline = SDL_GetTicks() + 45000;
     if (options.modemCheck) {
@@ -166,6 +187,7 @@ int Application::run() {
         animation.tick(uint32_t(SDL_GetTicks() * 60 / 1000));
         finishTurn();
         updateComputer();
+        updateIdle();
         if (options.smoke)
             checkSmoke();
         render();

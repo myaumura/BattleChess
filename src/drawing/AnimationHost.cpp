@@ -346,13 +346,18 @@ void AnimationHost::fillFrameSurface(SDL_Surface *surface, unsigned frame, unsig
 
 // Native platform adapter (no direct original address): paint the board and visible sprites in
 // their depth order.
-void AnimationHost::draw(bool backdrop) {
+void AnimationHost::draw(bool backdrop, int idleSquare, unsigned idleFrame) {
     SDL_Rect viewport{0, 20, 512, 330};
     checkSDL(SDL_SetRenderClipRect(renderer, &viewport), "Animation clipping");
     if (backdrop)
         drawBackdrop();
-    for (unsigned spriteIndex : spriteDrawOrder())
-        drawSprite(spriteIndex);
+    for (unsigned spriteIndex : spriteDrawOrder()) {
+        const auto &sprite = scene.sprites[spriteIndex];
+        if (sprite.square == idleSquare)
+            drawFrame(idleFrame, sprite.color, sprite.x, sprite.y);
+        else
+            drawSprite(spriteIndex);
+    }
     checkSDL(SDL_SetRenderClipRect(renderer, nullptr), "Restore clipping");
 }
 
@@ -375,6 +380,17 @@ std::vector<unsigned> AnimationHost::spriteDrawOrder() const {
                (leftSprite.y == rightSprite.y && leftSprite.order > rightSprite.order);
     });
     return order;
+}
+
+void AnimationHost::drawFrame(unsigned frame, bool white, int x, int y) {
+    int savedFadingSprite = fadingSprite;
+    fadingSprite = -1; // Cached, unfaded texture.
+    auto *texture = getTexture(frame, white);
+    fadingSprite = savedFadingSprite;
+    auto frameData = animation_frames[frame];
+    SDL_FRect destination{float(x - frameData.hx), float(20 + y - frameData.hy),
+                          float(frameData.width), float(frameData.height)};
+    checkSDL(SDL_RenderTexture(renderer, texture, nullptr, &destination), "Idle frame");
 }
 
 void AnimationHost::drawSprite(unsigned spriteIndex) {

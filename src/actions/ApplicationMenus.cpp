@@ -9,7 +9,8 @@ const OriginalMenu &Application::menuResource(int index) {
     if (index == kActionsMenu) {
         static constexpr OriginalItem items[] = {
             {"Export PGN...", 'E'}, {"Import PGN...", 'I'},  {"Export GIF...", 'G'},  {"-", 0},
-            {"Animation Speed", 0}, {"Show Both Boards", 0}, {"Enter Full Screen", 0}};
+            {"Animation Speed", 0}, {"Show Both Boards", 0}, {"Enter Full Screen", 0},
+            {"Idle Animations", 0}};
         static constexpr OriginalMenu actions{0, "Actions", items, int(std::size(items))};
         return actions;
     }
@@ -29,6 +30,7 @@ bool Application::menuItemEnabled(int m, int item) {
         return m == 5 && item >= 0 && item < 3;
     if (m == kActionsMenu)
         return item == kExportPgnItem || item == kImportPgnItem || item == kFullScreenItem ||
+               item == kIdleAnimationsItem ||
                (!computer.busy() &&
                 (item == kExportGifItem || item == kAnimationSpeedItem || item == kBothBoardsItem));
     if (computer.busy())
@@ -99,6 +101,8 @@ void Application::performMenuAction(int m, int item) {
             setBothBoards(!ui.bothBoards);
         if (item == kFullScreenItem)
             toggleFullscreen();
+        if (item == kIdleAnimationsItem)
+            idle.setEnabled(!idle.enabled(), SDL_GetTicks());
     }
     if (m == 1 && item == 0) {
         if (computer.busy())
