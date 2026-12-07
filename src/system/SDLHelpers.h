@@ -17,6 +17,5 @@ Texture createTexture(SDL_Renderer *, SDL_Surface *);
 Texture loadTexture(SDL_Renderer *, const fs::path &);
 void setGrayscale(SDL_Renderer *, int gray);
 void drawRectangle(SDL_Renderer *, float x, float y, float width, float height, bool fill = true);
-void drawTexture(SDL_Renderer *, SDL_Texture *, float x, float y, float width, float height);
 
 #endif

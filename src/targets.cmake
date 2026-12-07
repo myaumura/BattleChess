@@ -35,7 +35,10 @@ if(BC_LICHESS)
 endif()
 
 if(BC_BUILD_APP)
-    add_library(sdl_platform STATIC src/system/SDLHelpers.cpp)
+    add_library(sdl_platform STATIC
+        src/system/SDLHelpers.cpp
+        src/system/TextureRenderer.cpp
+    )
     target_include_directories(sdl_platform PUBLIC src)
     target_link_libraries(sdl_platform PUBLIC SDL3::SDL3)
 
@@ -55,6 +58,7 @@ if(BC_BUILD_APP)
     add_library(animation_host STATIC
         src/audio/AnimationAudio.cpp
         src/drawing/AnimationHost.cpp
+        src/drawing/AnimationRenderer.cpp
         src/features/idle/IdleAnimator.cpp
         "${BC_DATA_DIR}/animation_data.hpp"
     )

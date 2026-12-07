@@ -372,10 +372,10 @@ void Application::checkCustomCursors() {
     assert(SDL_GetCursor() != movingCursor);
     assert(SDL_GetCursor() != checkedCursor);
 
-    ui.menu = 0;
+    menuBar.open(0);
     render();
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
-    ui.menu = -1;
+    menuBar.close();
     ui.alertId = 402;
     render();
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
@@ -428,18 +428,21 @@ void Application::checkBothBoards() {
     animation.cancel();
     ui.flat = true;
     gameState.session = GameSession();
-    const int heading = menuHeadingX(kViewMenu);
+    const int heading = MenuBar::headingX(kViewMenu);
     handlePointerPress(heading, 6);
     handlePointerRelease(heading, 6);
-    const int bothBoardsX = menuLeft(kViewMenu) + 20;
+    const int bothBoardsX = MenuBar::popupLeft(kViewMenu, boardLayout.viewWidth()) + 20;
     const int bothBoardsY = 26 + kBothBoardsItem * 18;
     handlePointerPress(bothBoardsX, bothBoardsY);
     handlePointerRelease(bothBoardsX, bothBoardsY);
-    const int dualWidth = dualCanvasWidth(boardZoom) + fillWidth;
-    const int dualHeight = dualCanvasHeight(boardZoom) + fillHeight;
-    if (!ui.bothBoards || ui.flat || !dualView() || viewWidth() != dualWidth ||
-        presentedWidth != dualWidth || boardZoom < 1 || boardZoom > kMaxBoardZoom ||
-        viewHeight() != dualHeight || presentedHeight != dualHeight)
+    const int dualWidth =
+        boardLayout.dualCanvasWidth(boardLayout.zoom()) + boardLayout.extraWidth();
+    const int dualHeight =
+        boardLayout.dualCanvasHeight(boardLayout.zoom()) + boardLayout.extraHeight();
+    if (!ui.bothBoards || ui.flat || !boardLayout.dualView() ||
+        boardLayout.viewWidth() != dualWidth || presentedWidth != dualWidth ||
+        boardLayout.zoom() < 1 || boardLayout.zoom() > BoardLayout::kMaxBoardZoom ||
+        boardLayout.viewHeight() != dualHeight || presentedHeight != dualHeight)
         throw std::runtime_error("Both-boards layout failed");
     require(SDL_SetWindowSize(window, dualWidth + 120, dualHeight + 300) && SDL_SyncWindow(window),
             "Resize dual-view window");
@@ -476,14 +479,14 @@ void Application::checkBothBoards() {
     auto centre = [&](bool viewFlat, int display, int offset) {
         const int *xs = viewFlat ? flat_hit_x : perspective_hit_x;
         const int *ys = viewFlat ? flat_hit_y : perspective_hit_y;
-        const int zoom = viewFlat ? 1 : boardZoom;
+        const int zoom = viewFlat ? 1 : boardLayout.zoom();
         int row = display / 8, col = display % 8;
         return std::pair<int, int>{offset + zoom * (xs[row * 9 + col] + xs[row * 9 + col + 1]) / 2,
                                    20 + zoom * (ys[row] + ys[row + 1]) / 2};
     };
     auto [fromX, fromY] = centre(false, 52, 0);
-    auto [toX, toY] = centre(true, 36, flatViewOrigin() - kFlatViewLeft);
-    if (boardSquareAt(fromX, fromY) != 52 || boardSquareAt(toX, toY) != 36)
+    auto [toX, toY] = centre(true, 36, boardLayout.flatViewOrigin() - BoardLayout::kFlatViewLeft);
+    if (boardLayout.boardSquareAt(fromX, fromY) != 52 || boardLayout.boardSquareAt(toX, toY) != 36)
         throw std::runtime_error("Both-boards hit test failed");
     handlePointerPress(fromX, fromY);
     handlePointerPress(toX, toY);
@@ -500,16 +503,18 @@ void Application::checkBothBoards() {
         throw std::runtime_error("Flat view did not follow the finished move");
     renderBoard();
     performMenuAction(0, 4);
-    if (!ui.editing || dualView() || !ui.flat || viewWidth() != logicalWidth)
+    if (!ui.editing || boardLayout.dualView() || !ui.flat ||
+        boardLayout.viewWidth() != logicalWidth)
         throw std::runtime_error("Board setup did not use the single flat view");
     performMenuAction(5, 2);
-    if (ui.editing || !dualView() || ui.flat)
+    if (ui.editing || !boardLayout.dualView() || ui.flat)
         throw std::runtime_error("Both-boards view not restored after setup");
     performMenuAction(kViewMenu, kBothBoardsItem);
     applyLayout(false);
-    if (ui.bothBoards || !ui.flat || viewWidth() != logicalWidth ||
+    if (ui.bothBoards || !ui.flat || boardLayout.viewWidth() != logicalWidth ||
         presentedWidth != logicalWidth ||
-        presentedHeight != 20 + original_content_height + (ui.showCaptured ? kCapturedHeight : 0))
+        presentedHeight !=
+            20 + original_content_height + (ui.showCaptured ? BoardLayout::kCapturedHeight : 0))
         throw std::runtime_error("Both-boards view did not restore the single board");
     // Leave the flat single view and a fresh game, as the following checks expect.
     animation.cancel();
@@ -534,20 +539,20 @@ void Application::checkMovePanel() {
     load(shuffle + "*");
     setBothBoards(true);
     applyLayout(false);
-    auto tokens = panelTokens();
+    auto tokens = moveList.tokens(gameState.session, boardLayout.panelGeometry().moveArea());
     auto shows = [&](int ply) {
         return std::any_of(tokens.begin(), tokens.end(),
-                           [&](const PanelToken &token) { return token.ply == ply; });
+                           [&](const MoveList::Token &token) { return token.ply == ply; });
     };
-    if (panelMoves().size() != 120 || !shows(119) || shows(0))
+    if (moveList.moves(gameState.session).size() != 120 || !shows(119) || shows(0))
         throw std::runtime_error("Panel did not scroll to the latest move");
 
     // A realistic game that fits: numbering, castling and captures in SAN.
     load("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O "
          "9. h3 Nb8 10. d4 Nbd7 11. c4 c6 12. cxb5 axb5 13. Nc3 Bb7 14. Bg5 b4 15. Nb1 h6 "
          "16. Bh4 c5 17. dxe5 Nxe4 18. Bxe7 Qxe7 19. exd6 Qf6 20. Nbd2 Nxd6 *");
-    const auto &moves = panelMoves();
-    tokens = panelTokens();
+    const auto &moves = moveList.moves(gameState.session);
+    tokens = moveList.tokens(gameState.session, boardLayout.panelGeometry().moveArea());
     if (moves.size() != 40 || moves.front() != "e4" || moves[8] != "O-O" ||
         moves.back() != "Nxd6" || !shows(0) || !shows(39) || tokens.front().text != "1.")
         throw std::runtime_error("Panel move list is wrong");
@@ -561,9 +566,10 @@ void Application::checkMovePanel() {
 
     // Clicking a move jumps there through the ordinary history, and back again.
     auto clickPly = [&](int ply) {
-        for (const auto &token : panelTokens())
+        for (const auto &token :
+             moveList.tokens(gameState.session, boardLayout.panelGeometry().moveArea()))
             if (token.ply == ply) {
-                int y = panelGeometry().movesTop + token.row * 18 + 4;
+                int y = boardLayout.panelGeometry().movesTop + token.row * 18 + 4;
                 handlePointerPress(token.x + 1, y);
                 handlePointerRelease(token.x + 1, y);
                 return;
@@ -572,14 +578,15 @@ void Application::checkMovePanel() {
     };
     clickPly(9); // 5... Be7
     if (gameState.session.past.size() != 10 || gameState.session.future.size() != 30 ||
-        panelMoves().size() != 40)
+        moveList.moves(gameState.session).size() != 40)
         throw std::runtime_error("Panel click did not take back");
     clickPly(39);
     if (gameState.session.past.size() != 40 || !gameState.session.future.empty())
         throw std::runtime_error("Panel click did not replay");
     // Number labels are not moves.
-    auto number = panelTokens().front();
-    handlePointerPress(number.x + 1, panelGeometry().movesTop + 4);
+    auto number =
+        moveList.tokens(gameState.session, boardLayout.panelGeometry().moveArea()).front();
+    handlePointerPress(number.x + 1, boardLayout.panelGeometry().movesTop + 4);
     if (gameState.session.past.size() != 40)
         throw std::runtime_error("Panel number label changed the game");
 
@@ -588,7 +595,7 @@ void Application::checkMovePanel() {
     performMenuAction(kViewMenu, kFullScreenItem);
     performMenuAction(kViewMenu, kFullScreenItem);
     applyLayout(false);
-    if (fullscreen() != wasFullscreen || ui.alertId || presentedHeight != viewHeight())
+    if (fullscreen() != wasFullscreen || ui.alertId || presentedHeight != boardLayout.viewHeight())
         throw std::runtime_error("Full screen toggle failed");
 
     setBothBoards(false);
@@ -645,11 +652,11 @@ void Application::checkBoardAids() {
         fail("promotion counted as a capture");
 
     // Toggles: the strip changes the single view's height; coordinates only drawing.
-    const int withStrip = viewHeight();
+    const int withStrip = boardLayout.viewHeight();
     performMenuAction(kViewMenu, kCapturedItem);
     applyLayout(false);
-    if (ui.showCaptured || viewHeight() != withStrip - kCapturedHeight ||
-        presentedHeight != viewHeight())
+    if (ui.showCaptured || boardLayout.viewHeight() != withStrip - BoardLayout::kCapturedHeight ||
+        presentedHeight != boardLayout.viewHeight())
         fail("captured strip toggle");
     performMenuAction(kViewMenu, kCapturedItem);
     performMenuAction(kViewMenu, kCoordinatesItem);
@@ -657,7 +664,7 @@ void Application::checkBoardAids() {
         fail("coordinates toggle");
     render();
     performMenuAction(kViewMenu, kCoordinatesItem);
-    if (!ui.showCaptured || !ui.showCoordinates || viewHeight() != withStrip)
+    if (!ui.showCaptured || !ui.showCoordinates || boardLayout.viewHeight() != withStrip)
         fail("aids restored");
 
     // README screenshots: opening position in both views, and a pawn combat mid-fight.
@@ -699,8 +706,8 @@ void Application::checkBoardAids() {
 
     // Rotated 2D board: Black's side at the bottom, for over-the-board play.
     for (int k = 0; k < 8; ++k)
-        if (AnimationHost::mirrorFlatAxis(flat_x[k], false) != flat_x[7 - k] ||
-            AnimationHost::mirrorFlatAxis(flat_y[k], true) != flat_y[7 - k])
+        if (AnimationRenderer::mirrorFlatAxis(flat_x[k], false) != flat_x[7 - k] ||
+            AnimationRenderer::mirrorFlatAxis(flat_y[k], true) != flat_y[7 - k])
             fail("flat mirror anchors");
     resetGame();
     ui.flat = true;
@@ -710,10 +717,10 @@ void Application::checkBoardAids() {
                                    20 + (flat_hit_y[row] + flat_hit_y[row + 1]) / 2};
     };
     auto [topLeftX, topLeftY] = centre(0);
-    if (boardSquareAt(topLeftX, topLeftY) != 0)
+    if (boardLayout.boardSquareAt(topLeftX, topLeftY) != 0)
         fail("unrotated top-left is a8");
     performMenuAction(kViewMenu, kRotateItem);
-    if (!ui.rotateFlat || boardSquareAt(topLeftX, topLeftY) != 63)
+    if (!ui.rotateFlat || boardLayout.boardSquareAt(topLeftX, topLeftY) != 63)
         fail("rotated top-left is h1");
     // e2 (display 52) now sits at screen square 11.
     auto [e2X, e2Y] = centre(63 - 52);
@@ -754,24 +761,24 @@ void Application::checkBoardAids() {
         auto [x3, y3] = centre3D(0);
         const bool startRotate3D = ui.rotate3D;
         ui.rotate3D = false;
-        if (boardSquareAt(x3, y3) != 0)
+        if (boardLayout.boardSquareAt(x3, y3) != 0)
             fail("3D board stays White's side with 3D rotation off");
         performMenuAction(kViewMenu, kRotate3DItem);
-        if (!ui.rotate3D || !rotated3D() || boardSquareAt(x3, y3) != 63)
+        if (!ui.rotate3D || !boardLayout.rotated3D() || boardLayout.boardSquareAt(x3, y3) != 63)
             fail("rotated 3D top-left is h1");
         shot("board-rotated-3d.png");
         performMenuAction(kViewMenu, kRotateItem);
-        if (rotated3D() || boardSquareAt(x3, y3) != 0)
+        if (boardLayout.rotated3D() || boardLayout.boardSquareAt(x3, y3) != 0)
             fail("3D board follows Rotate Board");
         performMenuAction(kViewMenu, kRotateItem);
         performMenuAction(kViewMenu, kRotate3DItem);
-        if (ui.rotate3D || boardSquareAt(x3, y3) != 0)
+        if (ui.rotate3D || boardLayout.boardSquareAt(x3, y3) != 0)
             fail("Rotate 3D Board Too off");
         ui.rotate3D = startRotate3D;
         ui.flat = true;
     }
     performMenuAction(kViewMenu, kRotateItem);
-    if (ui.rotateFlat || boardSquareAt(topLeftX, topLeftY) != 0)
+    if (ui.rotateFlat || boardLayout.boardSquareAt(topLeftX, topLeftY) != 0)
         fail("rotation off");
 
     // Rotate for Player to Move: two humans see their own side, turn by turn.
@@ -817,16 +824,19 @@ void Application::checkBoardAids() {
     // Both boards: the captured row closes the panel.
     load("1. e4 d5 2. exd5 Qxd5 3. Nc3 Qxd2+ 4. Qxd2 Nf6 5. Qd8+ Kxd8 *");
     setBothBoards(true);
-    if (viewHeight() != dualCanvasHeight(boardZoom) + fillHeight ||
-        panelGeometry().capturedTop + kCapturedHeight != viewHeight())
+    if (boardLayout.viewHeight() !=
+            boardLayout.dualCanvasHeight(boardLayout.zoom()) + boardLayout.extraHeight() ||
+        boardLayout.panelGeometry().capturedTop + BoardLayout::kCapturedHeight !=
+            boardLayout.viewHeight())
         fail("panel height with captures");
     shot("board-aids-both.png");
 
     // A larger window (or full screen) is filled at the whole-pixel scale, not padded:
     // the flat board is centred in the extra width, the move list gains rows.
     {
-        const int baseWidth = viewWidth(), baseHeight = viewHeight();
-        const int rowsBefore = panelGeometry().movesRows, zoomBefore = boardZoom;
+        const int baseWidth = boardLayout.viewWidth(), baseHeight = boardLayout.viewHeight();
+        const int rowsBefore = boardLayout.panelGeometry().movesRows,
+                  zoomBefore = boardLayout.zoom();
         SDL_SetWindowSize(window, 2 * baseWidth + 100, 2 * baseHeight + 300);
         SDL_SyncWindow(window);
         applyLayout(false);
@@ -834,42 +844,49 @@ void Application::checkBoardAids() {
         SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight);
         if (outputWidth >= 2 * baseWidth + 100) {
             // The zoom never shrinks in a larger window; the rest is filled at its scale.
-            const int canvasWidth = dualCanvasWidth(boardZoom),
-                      canvasHeight = dualCanvasHeight(boardZoom);
+            const int canvasWidth = boardLayout.dualCanvasWidth(boardLayout.zoom()),
+                      canvasHeight = boardLayout.dualCanvasHeight(boardLayout.zoom());
             const int scale = std::min(outputWidth / canvasWidth, outputHeight / canvasHeight);
-            if (boardZoom < zoomBefore || scale < 1 ||
-                fillWidth != outputWidth / scale - canvasWidth ||
-                fillHeight != outputHeight / scale - canvasHeight ||
-                presentedWidth != viewWidth() || presentedHeight != viewHeight() ||
-                panelGeometry().movesRows <= rowsBefore)
+            if (boardLayout.zoom() < zoomBefore || scale < 1 ||
+                boardLayout.extraWidth() != outputWidth / scale - canvasWidth ||
+                boardLayout.extraHeight() != outputHeight / scale - canvasHeight ||
+                presentedWidth != boardLayout.viewWidth() ||
+                presentedHeight != boardLayout.viewHeight() ||
+                boardLayout.panelGeometry().movesRows <= rowsBefore)
                 fail("extra space filled");
-            if (flatViewOrigin() != columnLeft() + fillWidth / 2)
+            if (boardLayout.flatViewOrigin() !=
+                boardLayout.columnLeft() + boardLayout.extraWidth() / 2)
                 fail("flat board centred in the extra width");
             // The centre of e4 on the shifted flat board still selects e4.
             int col = 4, row = 4;
-            int x = flatViewOrigin() - kFlatViewLeft +
+            int x = boardLayout.flatViewOrigin() - BoardLayout::kFlatViewLeft +
                     (flat_hit_x[row * 9 + col] + flat_hit_x[row * 9 + col + 1]) / 2;
             int y = 20 + (flat_hit_y[row] + flat_hit_y[row + 1]) / 2;
-            if (boardSquareAt(x, y) != row * 8 + col || boardSquareAt(columnLeft() + 2, y) != -1)
+            if (boardLayout.boardSquareAt(x, y) != row * 8 + col ||
+                boardLayout.boardSquareAt(boardLayout.columnLeft() + 2, y) != -1)
                 fail("hit test on the centred flat board");
             shot("both-boards-filled.png");
         }
         // A window twice the zoom-2 canvas zooms the 3D board: it fills the left, the 2D
         // board and the stacked panel share the right column, and clicks map back.
-        SDL_SetWindowSize(window, 2 * dualCanvasWidth(2), 2 * dualCanvasHeight(2));
+        SDL_SetWindowSize(window, 2 * boardLayout.dualCanvasWidth(2),
+                          2 * boardLayout.dualCanvasHeight(2));
         SDL_SyncWindow(window);
         applyLayout(false);
         SDL_GetRenderOutputSize(rendererPtr, &outputWidth, &outputHeight);
-        if (outputWidth >= 2 * dualCanvasWidth(2) && outputHeight >= 2 * dualCanvasHeight(2)) {
-            const PanelGeometry panel = panelGeometry();
-            if (boardZoom < 2 || !largeLayout() ||
-                perspectiveRect().w != logicalWidth * boardZoom ||
-                columnLeft() != perspectiveRect().w || !panel.stacked ||
-                panel.left != columnLeft() || panel.top != 20 + original_content_height ||
-                panel.movesRows < 3 || panel.capturedTop != 20 + perspectiveRect().h + fillHeight)
+        if (outputWidth >= 2 * boardLayout.dualCanvasWidth(2) &&
+            outputHeight >= 2 * boardLayout.dualCanvasHeight(2)) {
+            const BoardLayout::PanelGeometry panel = boardLayout.panelGeometry();
+            if (boardLayout.zoom() < 2 || !boardLayout.largeLayout() ||
+                boardLayout.perspectiveRect().w != logicalWidth * boardLayout.zoom() ||
+                boardLayout.columnLeft() != boardLayout.perspectiveRect().w || !panel.stacked ||
+                panel.left != boardLayout.columnLeft() ||
+                panel.top != 20 + original_content_height || panel.movesRows < 3 ||
+                panel.capturedTop !=
+                    20 + boardLayout.perspectiveRect().h + boardLayout.extraHeight())
                 fail("zoomed 3D board layout");
             // e2 at its zoomed position, a8 at the zoomed top-left, and nothing below the board.
-            const int zoom = boardZoom;
+            const int zoom = boardLayout.zoom();
             auto zoomed = [&](int display) {
                 int row = display / 8, col = display % 8;
                 return std::pair<int, int>{
@@ -882,21 +899,22 @@ void Application::checkBoardAids() {
             };
             for (int display : {0, 7, 52, 63}) {
                 auto [x, y] = zoomed(display);
-                if (boardSquareAt(x, y) != display)
+                if (boardLayout.boardSquareAt(x, y) != display)
                     fail("hit test on the zoomed 3D board");
             }
-            if (boardSquareAt(10, 20 + perspectiveRect().h + 1) != -1)
+            if (boardLayout.boardSquareAt(10, 20 + boardLayout.perspectiveRect().h + 1) != -1)
                 fail("below the zoomed 3D board");
             // Under the 2D board is the panel, not the 3D board: a move there is clickable.
-            auto tokens = panelTokens();
+            auto tokens =
+                moveList.tokens(gameState.session, boardLayout.panelGeometry().moveArea());
             if (tokens.empty() || tokens.front().x < panel.left)
                 fail("stacked panel moves");
             // The flat board still sits at the top of the column.
             int col = 4, row = 4;
-            int x = flatViewOrigin() - kFlatViewLeft +
+            int x = boardLayout.flatViewOrigin() - BoardLayout::kFlatViewLeft +
                     (flat_hit_x[row * 9 + col] + flat_hit_x[row * 9 + col + 1]) / 2;
             int y = 20 + (flat_hit_y[row] + flat_hit_y[row + 1]) / 2;
-            if (boardSquareAt(x, y) != row * 8 + col)
+            if (boardLayout.boardSquareAt(x, y) != row * 8 + col)
                 fail("hit test on the column's flat board");
             shot("both-boards-zoomed.png");
         }
@@ -990,9 +1008,9 @@ void Application::checkIdleAnimations() {
     gameState.settings.whitePlayer = 1;
     bool macBlocked = !idleAllowed();
     gameState.settings.whitePlayer = 0;
-    ui.menu = kViewMenu;
+    menuBar.open(kViewMenu);
     bool menuBlocked = !idleAllowed();
-    ui.menu = -1;
+    menuBar.close();
     showAlert("Idle check");
     bool alertBlocked = !idleAllowed();
     dismissAlert(1);
@@ -1077,7 +1095,7 @@ void Application::checkLichess(const fs::path &directory) {
     gameState.settings.level = 2;
     lichess.connection.outbox.clear();
 
-    if (menuHeadingAt(ui.menuX[kLichessMenu] + 5, 6) != kLichessMenu)
+    if (menuBar.headingAt(MenuBar::headingX(kLichessMenu) + 5, 6) != kLichessMenu)
         fail("menu missing from the Modem slot");
     if (menuItemEnabled(kLichessMenu, kLichessPlayAi) ||
         menuItemEnabled(kLichessMenu, kLichessAnalyse))
@@ -1311,9 +1329,9 @@ void Application::checkLichess(const fs::path &directory) {
         fail("white clock");
     if (formatLichessClock(lichessClock(false)) != "10:00")
         fail("black clock");
-    ui.menu = kLichessMenu;
+    menuBar.open(kLichessMenu);
     shot("lichess-game.png");
-    ui.menu = -1;
+    menuBar.close();
 
     // A jump of several moves (or a mismatch) rebuilds without animation.
     state("e2e4 e7e5 g1f3 b8c6 f1b5 c6d4 f3d4 e5d4 e1g1 g8f6 d2d3");
@@ -1494,7 +1512,7 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
         throw std::runtime_error("GIF side prompt closed on a stray click");
     {
         // Cancel is the leftmost of the three buttons (see sidePromptButton).
-        const int boxX = (viewWidth() - 300) / 2, boxY = 20 + (320 - 92) / 2;
+        const int boxX = (boardLayout.viewWidth() - 300) / 2, boxY = 20 + (320 - 92) / 2;
         const int cancelX = boxX + 300 - 14 - 3 * 64 - 2 * 12 + 10, cancelY = boxY + 92 - 12 - 10;
         handlePointerPress(cancelX, cancelY);
         handlePointerRelease(cancelX, cancelY);
@@ -1581,45 +1599,46 @@ void Application::checkPromotionSelection() {
 
 void Application::checkMenuTracking() {
     // Native MenuSelect adapter regression (original call 0x103f6): use event handlers.
-    handlePointerPress(ui.menuX[0], 6);
-    assert(ui.menu == 0 && !ui.alertId);
-    trackMenu(ui.menuX[2], 6);
-    assert(ui.menu == 2 && ui.menuItem == -1);
+    handlePointerPress(MenuBar::headingX(0), 6);
+    assert(menuBar.selection().menu == 0 && !ui.alertId);
+    menuBar.track(MenuBar::headingX(2), 6, boardLayout.viewWidth());
+    assert(menuBar.selection().menu == 2 && menuBar.selection().item == -1);
     bool soundBefore = animation.soundEnabled;
-    trackMenu(ui.menuX[2] + 20, 26);
-    assert(ui.menuItem == 0 && animation.soundEnabled == soundBefore);
-    handlePointerRelease(ui.menuX[2] + 20, 26);
-    assert(ui.menu == -1 && animation.soundEnabled != soundBefore);
+    menuBar.track(MenuBar::headingX(2) + 20, 26, boardLayout.viewWidth());
+    assert(menuBar.selection().item == 0 && animation.soundEnabled == soundBefore);
+    handlePointerRelease(MenuBar::headingX(2) + 20, 26);
+    assert(menuBar.selection().menu == -1 && animation.soundEnabled != soundBefore);
     animation.soundEnabled = soundBefore;
     double speedBefore = animation.speed;
-    const int viewHeading = menuHeadingX(kViewMenu);
-    const int actionsHeading = viewHeading + ui.menuWidth[kViewMenu];
-    assert(menuHeadingAt(viewHeading, 6) == kViewMenu);
-    assert(menuHeadingAt(actionsHeading, 6) == kActionsMenu);
+    const int viewHeading = MenuBar::headingX(kViewMenu);
+    const int actionsHeading = viewHeading + MenuBar::headingWidth(kViewMenu);
+    assert(menuBar.headingAt(viewHeading, 6) == kViewMenu);
+    assert(menuBar.headingAt(actionsHeading, 6) == kActionsMenu);
     assert(std::strcmp(menuResource(kViewMenu).title, "View") == 0);
     if (lichessMenuVisible())
-        assert(menuHeadingAt(actionsHeading + ui.menuWidth[kActionsMenu], 6) == kLichessMenu);
+        assert(menuBar.headingAt(actionsHeading + MenuBar::headingWidth(kActionsMenu), 6) ==
+               kLichessMenu);
     assert(menuResource(kActionsMenu).count == 3);
-    const int speedItemX = menuLeft(kViewMenu) + 20;
-    const auto speedPopup = speedMenuBounds();
+    const int speedItemX = MenuBar::popupLeft(kViewMenu, boardLayout.viewWidth()) + 20;
+    const auto speedPopup = MenuBar::speedMenuBounds(boardLayout.viewWidth());
     const int speedRow = speedPopup.y + 4;
     const int speedChoiceX = speedPopup.x + 20;
-    assert(speedPopup.x >= 0 && speedPopup.x + speedPopup.w <= viewWidth());
+    assert(speedPopup.x >= 0 && speedPopup.x + speedPopup.w <= boardLayout.viewWidth());
     assert(menuResource(0).items == menu_401 && menuResource(2).items == menu_403);
     constexpr double speeds[] = {1.0, 1.25, 1.5, 1.75, 2.0};
     for (int choice = 0; choice < 5; ++choice) {
         handlePointerPress(viewHeading, 6);
         double before = animation.speed;
-        trackMenu(speedItemX, speedRow);
-        assert(ui.menuItem == kAnimationSpeedItem && animation.speed == before);
+        menuBar.track(speedItemX, speedRow, boardLayout.viewWidth());
+        assert(menuBar.selection().item == kAnimationSpeedItem && animation.speed == before);
         // Keep the parent open on release, then click in the speed submenu.
         handlePointerRelease(speedItemX, speedRow);
-        assert(ui.menu == kViewMenu && ui.menuItem == kAnimationSpeedItem &&
-               animation.speed == before);
+        assert(menuBar.selection().menu == kViewMenu &&
+               menuBar.selection().item == kAnimationSpeedItem && animation.speed == before);
         int x = speedChoiceX, y = speedRow + choice * 18;
-        trackMenu(x, y);
-        assert(ui.menu == kViewMenu && ui.menuItem == kAnimationSpeedItem &&
-               animation.speed == before);
+        menuBar.track(x, y, boardLayout.viewWidth());
+        assert(menuBar.selection().menu == kViewMenu &&
+               menuBar.selection().item == kAnimationSpeedItem && animation.speed == before);
         render();
         if (choice == 2 && !options.screenshotPath.empty()) {
             Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
@@ -1630,90 +1649,98 @@ void Application::checkMenuTracking() {
         }
         handlePointerPress(x, y);
         handlePointerRelease(x, y);
-        assert(ui.menu == -1 && animation.speed == speeds[choice]);
+        assert(menuBar.selection().menu == -1 && animation.speed == speeds[choice]);
     }
     // Hover across both popups while held; leaving the popup must cancel selection.
     handlePointerPress(viewHeading, 6);
-    trackMenu(speedItemX, speedRow);
-    trackMenu(speedChoiceX, speedRow + 2 * 18);
+    menuBar.track(speedItemX, speedRow, boardLayout.viewWidth());
+    menuBar.track(speedChoiceX, speedRow + 2 * 18, boardLayout.viewWidth());
     handlePointerRelease(speedChoiceX, speedRow + 2 * 18);
-    assert(ui.menu == -1 && animation.speed == 1.5);
+    assert(menuBar.selection().menu == -1 && animation.speed == 1.5);
     handlePointerPress(viewHeading, 6);
-    trackMenu(speedItemX, speedRow);
-    trackMenu(speedChoiceX, speedRow + 4 * 18);
+    menuBar.track(speedItemX, speedRow, boardLayout.viewWidth());
+    menuBar.track(speedChoiceX, speedRow + 4 * 18, boardLayout.viewWidth());
     handlePointerRelease(500, 300);
-    assert(ui.menu == -1 && animation.speed == 1.5);
+    assert(menuBar.selection().menu == -1 && animation.speed == 1.5);
     handlePointerPress(viewHeading, 6);
-    trackMenu(speedItemX, speedRow);
-    trackMenu(ui.menuX[0], 6);
-    handlePointerRelease(ui.menuX[0], 6); // Dragging back onto a title leaves that menu open.
-    assert(ui.menu == 0 && ui.menuItem == -1 && animation.speed == 1.5);
-    handlePointerPress(ui.menuX[0], 6);
-    handlePointerRelease(ui.menuX[0], 6);
-    assert(ui.menu == -1 && animation.speed == 1.5);
+    menuBar.track(speedItemX, speedRow, boardLayout.viewWidth());
+    menuBar.track(MenuBar::headingX(0), 6, boardLayout.viewWidth());
+    handlePointerRelease(MenuBar::headingX(0),
+                         6); // Dragging back onto a title leaves that menu open.
+    assert(menuBar.selection().menu == 0 && menuBar.selection().item == -1 &&
+           animation.speed == 1.5);
+    handlePointerPress(MenuBar::headingX(0), 6);
+    handlePointerRelease(MenuBar::headingX(0), 6);
+    assert(menuBar.selection().menu == -1 && animation.speed == 1.5);
     handlePointerPress(viewHeading, 6);
-    trackMenu(speedItemX, speedRow);
+    menuBar.track(speedItemX, speedRow, boardLayout.viewWidth());
     SDL_Event escape{};
     escape.type = SDL_EVENT_KEY_DOWN;
     escape.key.key = SDLK_ESCAPE;
     handleEvent(escape);
-    assert(ui.menu == -1 && ui.menuItem == -1 && ui.speedMenuItem == -1 && animation.speed == 1.5);
+    assert(menuBar.selection().menu == -1 && menuBar.selection().item == -1 &&
+           menuBar.selection().speed == -1 && animation.speed == 1.5);
     animation.speed = speedBefore;
-    handlePointerPress(ui.menuX[1], 6);
-    trackMenu(ui.menuX[1] + 20, 26 + 18); // Undo unavailable with empty history.
-    assert(ui.menuItem == -1 && gameState.session.past.empty());
-    handlePointerRelease(ui.menuX[1] + 20, 26 + 18);
-    assert(ui.menu == -1 && gameState.session.past.empty() && !ui.alertId);
-    handlePointerPress(ui.menuX[0], 6);
-    trackMenu(500, 300);
+    handlePointerPress(MenuBar::headingX(1), 6);
+    menuBar.track(MenuBar::headingX(1) + 20, 26 + 18,
+                  boardLayout.viewWidth()); // Undo unavailable with empty history.
+    assert(menuBar.selection().item == -1 && gameState.session.past.empty());
+    handlePointerRelease(MenuBar::headingX(1) + 20, 26 + 18);
+    assert(menuBar.selection().menu == -1 && gameState.session.past.empty() && !ui.alertId);
+    handlePointerPress(MenuBar::headingX(0), 6);
+    menuBar.track(500, 300, boardLayout.viewWidth());
     handlePointerRelease(500, 300);
-    assert(ui.menu == -1 && !ui.alertId);
+    assert(menuBar.selection().menu == -1 && !ui.alertId);
     // Click-to-open: releasing the heading keeps the menu open for a second click.
-    handlePointerPress(ui.menuX[0], 6);
-    handlePointerRelease(ui.menuX[0], 6);
-    assert(ui.menu == 0 && ui.menuItem == -1 && !ui.alertId);
-    trackMenu(ui.menuX[0] + 20, 26); // Hover without the button highlights rows.
-    assert(ui.menu == 0 && ui.menuItem == 0);
-    trackMenu(ui.menuX[2], 6); // Moving over another title switches menus.
-    assert(ui.menu == 2 && ui.menuItem == -1);
+    handlePointerPress(MenuBar::headingX(0), 6);
+    handlePointerRelease(MenuBar::headingX(0), 6);
+    assert(menuBar.selection().menu == 0 && menuBar.selection().item == -1 && !ui.alertId);
+    menuBar.track(MenuBar::headingX(0) + 20, 26,
+                  boardLayout.viewWidth()); // Hover without the button highlights rows.
+    assert(menuBar.selection().menu == 0 && menuBar.selection().item == 0);
+    menuBar.track(MenuBar::headingX(2), 6,
+                  boardLayout.viewWidth()); // Moving over another title switches menus.
+    assert(menuBar.selection().menu == 2 && menuBar.selection().item == -1);
     soundBefore = animation.soundEnabled;
-    handlePointerPress(ui.menuX[2] + 20, 26);
-    assert(ui.menu == 2 && animation.soundEnabled == soundBefore);
-    handlePointerRelease(ui.menuX[2] + 20, 26);
-    assert(ui.menu == -1 && animation.soundEnabled != soundBefore);
+    handlePointerPress(MenuBar::headingX(2) + 20, 26);
+    assert(menuBar.selection().menu == 2 && animation.soundEnabled == soundBefore);
+    handlePointerRelease(MenuBar::headingX(2) + 20, 26);
+    assert(menuBar.selection().menu == -1 && animation.soundEnabled != soundBefore);
     animation.soundEnabled = soundBefore;
     // Clicking the open title again closes it.
-    handlePointerPress(ui.menuX[0], 6);
-    handlePointerRelease(ui.menuX[0], 6);
-    handlePointerPress(ui.menuX[0], 6);
-    handlePointerRelease(ui.menuX[0], 6);
-    assert(ui.menu == -1 && !ui.alertId);
+    handlePointerPress(MenuBar::headingX(0), 6);
+    handlePointerRelease(MenuBar::headingX(0), 6);
+    handlePointerPress(MenuBar::headingX(0), 6);
+    handlePointerRelease(MenuBar::headingX(0), 6);
+    assert(menuBar.selection().menu == -1 && !ui.alertId);
     // A press outside dismisses the menu, even if the pointer returns before release.
     int selectedBefore = gameState.session.selected;
-    handlePointerPress(ui.menuX[0], 6);
-    handlePointerRelease(ui.menuX[0], 6);
+    handlePointerPress(MenuBar::headingX(0), 6);
+    handlePointerRelease(MenuBar::headingX(0), 6);
     handlePointerPress(500, 300);
-    trackMenu(ui.menuX[0] + 20, 26);
-    handlePointerRelease(ui.menuX[0] + 20, 26);
-    assert(ui.menu == -1 && gameState.session.selected == selectedBefore && !ui.alertId);
-    handlePointerPress(ui.menuX[0], 6);
-    handlePointerRelease(ui.menuX[0], 6);
+    menuBar.track(MenuBar::headingX(0) + 20, 26, boardLayout.viewWidth());
+    handlePointerRelease(MenuBar::headingX(0) + 20, 26);
+    assert(menuBar.selection().menu == -1 && gameState.session.selected == selectedBefore &&
+           !ui.alertId);
+    handlePointerPress(MenuBar::headingX(0), 6);
+    handlePointerRelease(MenuBar::headingX(0), 6);
     SDL_Event focusLost{};
     focusLost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
     handleEvent(focusLost);
-    handlePointerRelease(ui.menuX[0] + 20, 26);
-    assert(ui.menu == -1 && !ui.menuSticky && !ui.alertId);
+    handlePointerRelease(MenuBar::headingX(0) + 20, 26);
+    assert(menuBar.selection().menu == -1 && !menuBar.isSticky() && !ui.alertId);
     // Click View, click Animation Speed, click a speed.
     speedBefore = animation.speed;
     handlePointerPress(viewHeading, 6);
     handlePointerRelease(viewHeading, 6);
     handlePointerPress(speedItemX, speedRow);
     handlePointerRelease(speedItemX, speedRow);
-    assert(ui.menu == kViewMenu && ui.menuItem == kAnimationSpeedItem);
+    assert(menuBar.selection().menu == kViewMenu &&
+           menuBar.selection().item == kAnimationSpeedItem);
     const int doubleSpeedRow = speedRow + 4 * 18;
     handlePointerPress(speedChoiceX, doubleSpeedRow);
     handlePointerRelease(speedChoiceX, doubleSpeedRow);
-    assert(ui.menu == -1 && animation.speed == 2.0);
+    assert(menuBar.selection().menu == -1 && animation.speed == 2.0);
     animation.speed = speedBefore;
 }
 
@@ -1768,7 +1795,7 @@ void Application::checkNewGameConfirmation() {
     handlePointerRelease(311, 174); // Dragging OK onto Cancel cannot activate Cancel.
     assert(ui.alertId == 402 && gameState.session.game.position.board[0x34].piece == 6);
     handlePointerPress(311, 174);
-    trackMenu(0, 0);
+    menuBar.track(0, 0, boardLayout.viewWidth());
     handlePointerRelease(311, 174); // Leave and re-enter the captured button.
     assert(!ui.alertId && gameState.session.game.position.board[0x34].piece == 6);
     performMenuAction(0, 0);

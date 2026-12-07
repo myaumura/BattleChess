@@ -13,7 +13,7 @@ void Application::handleEvent(const SDL_Event &e) {
         applyLayout(false);
     if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         ui.dialogButton.cancel();
-        closeMenu();
+        menuBar.close();
     }
     if (e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE)
         ui.mouseX = ui.mouseY = -1;
@@ -31,7 +31,7 @@ void Application::handleEvent(const SDL_Event &e) {
         require(SDL_RenderCoordinatesFromWindow(rendererPtr, e.motion.x, e.motion.y, &ui.mouseX,
                                                 &ui.mouseY),
                 "Cursor conversion");
-        trackMenu(int(ui.mouseX), int(ui.mouseY));
+        menuBar.track(int(ui.mouseX), int(ui.mouseY), boardLayout.viewWidth());
     }
     // Any click or key press ends an idle clip and restarts the quiet period.
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_KEY_DOWN)
@@ -71,7 +71,7 @@ void Application::handleEvent(const SDL_Event &e) {
     }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         if (e.key.key == SDLK_ESCAPE) {
-            closeMenu();
+            menuBar.close();
             gameState.session.selected = -1;
             if (ui.alertId == 402)
                 dismissAlert(2);
@@ -145,44 +145,14 @@ void Application::handlePointerRelease(int x, int y) {
             dismissAlert(item);
         return;
     }
-    if (ui.menu < 0)
-        return;
-    trackMenu(x, y);
-    if (!ui.menuSticky && menuHeadingAt(x, y) >= 0) {
-        ui.menuSticky = true;
-        return;
-    }
-    int selectedMenu = ui.menu, selectedItem = ui.menuItem;
-    int selectedSpeed = ui.speedMenuItem;
-    closeMenu();
-    if (selectedMenu == kViewMenu && selectedItem == kAnimationSpeedItem && selectedSpeed >= 0 &&
-        menuItemEnabled(kViewMenu, kAnimationSpeedItem)) {
-        animation.speed = 1 + selectedSpeed * 0.25;
+    const auto selection = menuBar.release(x, y, boardLayout.viewWidth());
+    if (selection.menu == kViewMenu && selection.item == kAnimationSpeedItem &&
+        selection.speed >= 0 && menuItemEnabled(kViewMenu, kAnimationSpeedItem)) {
+        animation.speed = 1 + selection.speed * 0.25;
         return;
     }
-    if (selectedItem >= 0)
-        performMenuAction(selectedMenu, selectedItem);
-}
-
-/* Native side-by-side hit test; no original entry point. The cropped right view
- * maps back to flat-board content coordinates. */
-int Application::boardSquareAt(int x, int y) const {
-    // A rotated 2D board shows display square 63 - i where square i would be.
-    auto flatSquare = [&](int square) {
-        return square >= 0 && ui.rotateFlat && !ui.editing ? 63 - square : square;
-    };
-    if (!overBoard(x, y))
-        return -1;
-    if (dualView() && x >= columnLeft())
-        return x >= flatViewOrigin() && x < flatViewOrigin() + kFlatViewWidth
-                   ? flatSquare(presentation::hitSquare(x - flatViewOrigin() + kFlatViewLeft,
-                                                        y - 20, true))
-                   : -1;
-    const int zoom = dualView() ? boardZoom : 1;
-    int square = presentation::hitSquare(x / zoom, (y - 20) / zoom, ui.flat);
-    if (!ui.flat && rotated3D() && square >= 0)
-        return 63 - square;
-    return ui.flat ? flatSquare(square) : square;
+    if (selection.item >= 0)
+        performMenuAction(selection.menu, selection.item);
 }
 
 /* Native side-by-side toggle; no original entry point. The perspective board
@@ -261,32 +231,18 @@ void Application::handlePointerPress(int x, int y) {
                 }
         return;
     }
-    if (y < 20) {
-        const int heading = menuHeadingAt(x, y);
-        // Clicking the title of an open click-opened menu closes it.
-        const int nextMenu = ui.menuSticky && heading == ui.menu ? -1 : heading;
-        closeMenu();
-        ui.menu = nextMenu;
+    if (menuBar.press(x, y, boardLayout.viewWidth()))
         return;
-    }
-    if (ui.menu >= 0) {
-        if (ui.menuSticky) {
-            trackMenu(x, y);
-            if (ui.menuItem < 0)
-                closeMenu();
-        }
-        return;
-    }
-    if (dualView()) {
-        const PanelGeometry panel = panelGeometry();
+    if (boardLayout.dualView()) {
+        const BoardLayout::PanelGeometry panel = boardLayout.panelGeometry();
         if (x >= panel.left && y >= panel.top && y < panel.top + panel.height) {
             handlePanelPress(x, y);
             return;
         }
     }
-    if (!overBoard(x, y))
+    if (!boardLayout.overBoard(x, y))
         return;
-    int display = boardSquareAt(x, y);
+    int display = boardLayout.boardSquareAt(x, y);
     if (ui.editing) {
         if (auto error = ui.setup.click(x, y - 20,
                                         display < 0 ? -1 : presentation::displayToEngine(display)))

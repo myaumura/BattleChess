@@ -19,15 +19,21 @@ if(BC_BUILD_APP)
         src/entity/GameSession.cpp
         src/ui/ApplicationDialogs.cpp
         src/ui/ApplicationPanel.cpp
+        src/ui/MoveList.cpp
+        src/ui/MenuBar.cpp
         src/interface/ApplicationInput.cpp
         src/actions/ApplicationMenus.cpp
         src/drawing/ApplicationRender.cpp
+        src/drawing/BoardLayout.cpp
+        src/drawing/BoardRenderer.cpp
+        src/drawing/FigureRenderer.cpp
         src/interface/FileDialog.cpp
         src/object/GameTextures.cpp
         src/drawing/LaunchScreen.cpp
         src/ui/TextDialog.cpp
         src/actions/ApplicationRecord.cpp
         src/features/lichess/ApplicationLichess.cpp
+        src/features/lichess/LichessLobbyUI.cpp
         src/features/lichess/LichessConnection.cpp
         src/features/lichess/LichessState.cpp
         src/features/lichess/LichessToken.cpp

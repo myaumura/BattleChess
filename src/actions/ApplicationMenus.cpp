@@ -39,8 +39,9 @@ const OriginalMenu &Application::menuResource(int index) {
         static constexpr OriginalMenu view{0, "View", items, int(std::size(items))};
         return view;
     }
+    static constexpr int menuIds[] = {401, 402, 403, 404, 400, 405, 406};
     for (auto &m : original_menus)
-        if (m.id == ui.menuIds[index])
+        if (m.id == menuIds[index])
             return m;
     throw std::runtime_error("Missing MENU");
 }
@@ -93,7 +94,7 @@ void Application::performMenuAction(int m, int item) {
     if (!menuItemEnabled(m, item))
         return;
     // HANDLEME 0x10604 clears menu highlighting for both MenuSelect and MenuKey.
-    closeMenu();
+    menuBar.close();
     if (m == 0) {
         if (item == 0) {
             ui.alertId = 402;
@@ -134,9 +135,7 @@ void Application::performMenuAction(int m, int item) {
     }
     if (m == kViewMenu) {
         if (item == kAnimationSpeedItem) {
-            ui.menu = kViewMenu;
-            ui.menuItem = kAnimationSpeedItem;
-            ui.menuSticky = true;
+            menuBar.open(kViewMenu, kAnimationSpeedItem);
         }
         if (item == kBothBoardsItem)
             setBothBoards(!ui.bothBoards);
@@ -276,62 +275,33 @@ bool Application::menuVisible(int index) const {
     return index != 5 && (index != 6 || modem.connected());
 }
 
-int Application::menuHeadingX(int index) const {
-    return ui.menuX[index];
+const char *Application::menuLabel(int menu, int item, const char *label) const {
+    if (menu == 2 && item == 0)
+        return animation.soundEnabled ? "Turn Sound Off" : "Turn Sound On";
+    if (menu == 2 && item == 1)
+        return ui.flat ? "Switch to 3D Board" : "Switch to 2D Board";
+    if (menu == kLichessMenu)
+        return lichessMenuLabel(item);
+    if (menu == kViewMenu && item == kFullScreenItem)
+        return fullscreen() ? "Exit Full Screen" : "Enter Full Screen";
+    return label;
 }
 
-int Application::menuLeft(int index) const {
-    return std::min(menuHeadingX(index), viewWidth() - kMenuWidth);
+bool Application::menuChecked(int menu, int item) const {
+    return (menu == 2 && (item == 2 + gameState.settings.whitePlayer ||
+                          item == 5 + gameState.settings.blackPlayer)) ||
+           (menu == 3 && item == gameState.settings.level) ||
+           (menu == 6 && item == 2 && gameState.autoAnswer) ||
+           (menu == kViewMenu && item == kBothBoardsItem && ui.bothBoards) ||
+           (menu == kViewMenu && item == kRotateItem && ui.rotateFlat) ||
+           (menu == kViewMenu && item == kAutoRotateItem && ui.autoRotate) ||
+           (menu == kViewMenu && item == kRotate3DItem && ui.rotate3D) ||
+           (menu == kViewMenu && item == kCoordinatesItem && ui.showCoordinates) ||
+           (menu == kViewMenu && item == kCapturedItem && ui.showCaptured) ||
+           (menu == kViewMenu && item == kIdleAnimationsItem && idle.enabled());
 }
 
-/* Native MenuSelect adapter (original call 0x103f6): hit-test visible headings. */
-int Application::menuHeadingAt(int x, int y) {
-    if (y < 0 || y >= 20)
-        return -1;
-    for (int i = 0; i < int(std::size(ui.menuX)); ++i) {
-        const int left = menuHeadingX(i);
-        if (menuVisible(i) && x >= left && x < left + ui.menuWidth[i])
-            return i;
-    }
-    return -1;
-}
-
-SDL_Rect Application::speedMenuBounds() const {
-    constexpr int width = 128;
-    const int left = menuLeft(kViewMenu);
-    const int right = left + kMenuWidth - 1;
-    return {right + width <= viewWidth() ? right : left - width + 1, 22 + kAnimationSpeedItem * 18,
-            width, 5 * 18 + 4};
-}
-
-void Application::closeMenu() {
-    ui.menu = ui.menuItem = ui.speedMenuItem = -1;
-    ui.menuSticky = false;
-}
-
-/* Native MenuSelect adapter (0x103f6): track headings and enabled rows in the open menu. */
-void Application::trackMenu(int x, int y) {
-    if (ui.menu < 0)
-        return;
-    int heading = menuHeadingAt(x, y);
-    if (heading >= 0)
-        ui.menu = heading;
-    ui.speedMenuItem = -1;
-    if (ui.menu == kViewMenu && ui.menuItem == kAnimationSpeedItem &&
-        menuItemEnabled(kViewMenu, kAnimationSpeedItem)) {
-        auto bounds = speedMenuBounds();
-        if (x >= bounds.x && x < bounds.x + bounds.w && y >= bounds.y && y < bounds.y + bounds.h) {
-            if (y >= bounds.y + 2 && y < bounds.y + 2 + 5 * 18)
-                ui.speedMenuItem = (y - bounds.y - 2) / 18;
-            return;
-        }
-    }
-    ui.menuItem = -1;
-    const int left = menuLeft(ui.menu);
-    if (x >= left && x < left + kMenuWidth && y >= 22) {
-        int item = (y - 22) / 18;
-        if (item < menuResource(ui.menu).count && menuItemEnabled(ui.menu, item) &&
-            std::string(menuResource(ui.menu).items[item].label) != "-")
-            ui.menuItem = item;
-    }
+void Application::renderMenus() {
+    menuBar.draw(rendererPtr, boardLayout.viewWidth(), animation.speed,
+                 [this] { renderLichessClocks(); });
 }

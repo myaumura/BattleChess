@@ -36,11 +36,3 @@ void drawRectangle(SDL_Renderer *renderer, float x, float y, float width, float 
     require(fill ? SDL_RenderFillRect(renderer, &bounds) : SDL_RenderRect(renderer, &bounds),
             "Rectangle");
 }
-
-/* Native SDL adapter; no original entry point. Place an image in the
- * renderer's logical coordinates. */
-void drawTexture(SDL_Renderer *renderer, SDL_Texture *image, float x, float y, float width,
-                 float height) {
-    SDL_FRect bounds{x, y, width, height};
-    require(SDL_RenderTexture(renderer, image, nullptr, &bounds), "Image");
-}

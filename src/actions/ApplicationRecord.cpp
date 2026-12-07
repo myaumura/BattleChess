@@ -1,4 +1,5 @@
 #include "core/ApplicationInternal.h"
+#include "system/TextureRenderer.h"
 #include "util/GIFWriter.h"
 #include "util/PGNExport.h"
 #include "Adjudication.h"
@@ -35,14 +36,14 @@ namespace {
  * board is currently viewed from. */
 void Application::openGifDialog() {
     ui.dialogButton.cancel();
-    gifPromptDefaultBlack = ui.flat && !ui.bothBoards ? ui.rotateFlat : rotated3D();
+    gifPromptDefaultBlack = ui.flat && !ui.bothBoards ? ui.rotateFlat : boardLayout.rotated3D();
     ui.alertId = kGifSideAlert;
     ui.confirmAction = 0;
 }
 
 /* Native side prompt, drawn in the window's Mac style like the Lichess prompts. */
 void Application::renderGifSidePrompt() {
-    SDL_Rect box = sidePromptBox(viewWidth());
+    SDL_Rect box = sidePromptBox(boardLayout.viewWidth());
     setGrayscale(rendererPtr, 0);
     drawRectangle(rendererPtr, box.x, box.y, box.w, box.h);
     setGrayscale(rendererPtr, 255);
@@ -67,7 +68,7 @@ void Application::renderGifSidePrompt() {
 }
 
 void Application::gifSidePromptRelease(int x, int y) {
-    SDL_Rect box = sidePromptBox(viewWidth());
+    SDL_Rect box = sidePromptBox(boardLayout.viewWidth());
     for (int i = 0; i < 3; ++i) {
         SDL_Rect r = sidePromptButton(box, i);
         if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
@@ -115,7 +116,7 @@ int Application::exportGifFile(fs::path path) {
                                          SDL_TEXTUREACCESS_TARGET, width, 20 + height),
                        SDL_DestroyTexture);
         applyLayout(false);
-        const int windowWidth = viewWidth(), windowHeight = viewHeight();
+        const int windowWidth = boardLayout.viewWidth(), windowHeight = boardLayout.viewHeight();
         Texture backdrop(SDL_CreateTexture(rendererPtr, SDL_PIXELFORMAT_RGBA32,
                                            SDL_TEXTUREACCESS_TARGET, windowWidth, windowHeight),
                          SDL_DestroyTexture);
@@ -135,7 +136,7 @@ int Application::exportGifFile(fs::path path) {
 
         // The recording owns its scene and RNG, leaving the live animation and audio alone.
         uint32_t recordingRandomState = 1;
-        AnimationHost recording(rendererPtr, options.data / "assets",
+        AnimationHost recording(rendererPtr, background, options.data / "assets",
                                 options.data / "animation_pixels.bin", recordingRandomState);
         recording.mirror3D = gifFromBlack;
         GIFWriter gif;
@@ -160,7 +161,8 @@ int Application::exportGifFile(fs::path path) {
             require(SDL_SetRenderTarget(rendererPtr, restore.previous), "Progress target");
             setGrayscale(rendererPtr, 255);
             require(SDL_RenderClear(rendererPtr), "Progress backdrop clear");
-            drawTexture(rendererPtr, backdrop.get(), 0, 0, float(windowWidth), float(windowHeight));
+            TextureRenderer(rendererPtr).draw(backdrop.get(),
+                                              {0, 0, float(windowWidth), float(windowHeight)});
             const int left = (windowWidth - kProgressWidth) / 2;
             const int top = 20 + (height - kProgressHeight) / 2;
             setGrayscale(rendererPtr, 0);

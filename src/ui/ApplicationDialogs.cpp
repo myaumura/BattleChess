@@ -1,4 +1,5 @@
 #include "core/ApplicationInternal.h"
+#include "ui/components/MacBitmapFont.h"
 #include <algorithm>
 #include <cstdlib>
 
@@ -104,4 +105,59 @@ void Application::openFileDialog(FileOperation operation) {
     }
     ui.fileWaiting = true;
     showFileDialog(window, operation, suggestion.string());
+}
+
+/* Native resource adapter; no original entry point. Resolve PICT 400..403 for
+ * the PAWNSELE dialog (original file offset 0x3d1c). */
+static SDL_Texture *promotionPicture(void *context, int id) {
+    auto &pictures = *static_cast<std::vector<Texture> *>(context);
+    return id >= 400 && id <= 403 ? pictures[id - 400].get() : nullptr;
+}
+
+void Application::renderDialogs() {
+    if (!gameState.session.promotion.empty() && !animation.busy() && !gameState.session.pending) {
+        require(drawResourceDialog(rendererPtr,
+                                   *findResourceDialog(408, ResourceDialogKind::dialog), nullptr,
+                                   promotionPicture, &textures.promote),
+                "Promotion dialog");
+    }
+    if (lichess.lobby.open)
+        renderLichessLobby();
+    if (ui.textDialog.open && ui.textDialog.resourceId >= kTokenPrompt) {
+        renderLichessPrompt();
+    } else if (ui.textDialog.open) {
+        const auto &dialog =
+            *findResourceDialog(ui.textDialog.resourceId, ResourceDialogKind::dialog);
+        require(drawResourceDialog(rendererPtr, dialog), "Time dialog");
+        const auto &field =
+            original_dialog_items[dialog.first + (ui.textDialog.resourceId == 404 ? 3 : 1)];
+        int x = dialog.left + field.left + 4;
+        int y = dialog.top + field.top + (chicago_available ? 1 : 4);
+        setGrayscale(rendererPtr, 0);
+        drawSystemText(rendererPtr, x, y, ui.textDialog.text.c_str());
+        size_t first = std::min(ui.textDialog.cursor, ui.textDialog.anchor);
+        size_t count = std::max(ui.textDialog.cursor, ui.textDialog.anchor) - first;
+        const int prefixWidth =
+            systemTextWidth(std::string_view(ui.textDialog.text).substr(0, first));
+        const int textHeight = chicago_available ? chicago_ascent + chicago_descent : 8;
+        if (count) {
+            const int selectedWidth =
+                systemTextWidth(std::string_view(ui.textDialog.text).substr(first, count));
+            drawRectangle(rendererPtr, x + prefixWidth, y, selectedWidth, textHeight);
+            setGrayscale(rendererPtr, 255);
+            drawSystemText(rendererPtr, x + prefixWidth, y,
+                           ui.textDialog.text.substr(first, count).c_str());
+        } else {
+            drawRectangle(rendererPtr, x + prefixWidth, y, 1, textHeight);
+        }
+    }
+    if (ui.alertId == kGifSideAlert) {
+        renderGifSidePrompt();
+    } else if (ui.alertId) {
+        const char *params[] = {ui.message.c_str(), "", "", ""};
+        require(drawResourceDialog(rendererPtr,
+                                   *findResourceDialog(ui.alertId, ResourceDialogKind::alert),
+                                   params),
+                "Alert dialog");
+    }
 }

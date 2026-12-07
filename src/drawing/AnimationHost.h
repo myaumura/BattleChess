@@ -2,7 +2,7 @@
 #define BC_ANIMATION_HOST_H
 
 #include <SDL3/SDL.h>
-#include "Animation.h"
+#include "drawing/AnimationRenderer.h"
 #include "Game.h"
 #include <array>
 #include <cstddef>
@@ -11,10 +11,13 @@
 #include <functional>
 #include <vector>
 
+class BackgroundRenderer;
+
 class AnimationHost {
   public:
-    // The renderer and shared RNG state must outlive this host.
-    AnimationHost(SDL_Renderer *rendererPtr, const std::filesystem::path &assetsPath,
+    // The renderer, background and shared RNG state must outlive this host.
+    AnimationHost(SDL_Renderer *rendererPtr, const BackgroundRenderer &background,
+                  const std::filesystem::path &assetsPath,
                   const std::filesystem::path &pixelFile, uint32_t &sharedRandomState);
     ~AnimationHost();
 
@@ -49,9 +52,6 @@ class AnimationHost {
 
     // Native rotated 2D board: flat scenes are drawn turned by 180 degrees.
     bool mirrorFlat = false;
-    /* Map a flat-board coordinate to the rotated board, piecewise between the original
-     * anchors so every square's anchor lands exactly on its opposite square's anchor. */
-    static int mirrorFlatAxis(int value, bool vertical);
     /* Native Black-side 3D board (experimental): when set, perspective scenes begun from now
      * on are planned on a position turned by 180 degrees with the sides swapped, so the
      * recovered planner sees a regular game with "White" at the bottom; sprites are
@@ -73,9 +73,7 @@ class AnimationHost {
     SDL_Renderer *renderer;
     SDL_AudioStream *audio = nullptr;
     std::filesystem::path assets;
-    std::vector<uint8_t> pixels;
-    std::vector<SDL_Texture *> textures;
-    SDL_Texture *background[2]{};
+    AnimationRenderer animationRenderer;
     std::array<std::vector<animation::BCAnimClip>, 2> combat;
     // Compound moves play one submove at a time.
     game::BCMove subMoves[2]{};
@@ -93,8 +91,6 @@ class AnimationHost {
     uint32_t &randomState;
 
     static std::vector<uint8_t> readAsset(const std::filesystem::path &path);
-    void loadFramePixels(const std::filesystem::path &pixelFile);
-    void loadBackgrounds();
 
     void plan(bool preserve = false);
     void bindRuntimeAssets(bool flat);
@@ -103,12 +99,6 @@ class AnimationHost {
     void configureCombat(const uint8_t *board);
     void configureCombatRole(int role, int role0Type, int role1Type);
     void finishMove();
-
-    SDL_Texture *getTexture(unsigned frame, unsigned color);
-    void fillFrameSurface(SDL_Surface *surface, unsigned frame, unsigned color);
-    void drawBackdrop();
-    std::vector<unsigned> spriteDrawOrder() const;
-    void drawSprite(unsigned spriteIndex);
 
     void playSound(unsigned soundIndex, int parameter);
     void startSoundStream(const std::vector<uint8_t> &raw, int parameter);

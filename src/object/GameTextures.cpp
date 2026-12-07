@@ -41,9 +41,6 @@ namespace {
 } // namespace
 
 GameTextures::GameTextures(SDL_Renderer *rendererPtr, const fs::path &assets, bool check) {
-    perspective =
-        loadTexture(rendererPtr, assets / "external_graphics/screens/perspective_board.png");
-    flatBoard = loadTexture(rendererPtr, assets / "external_graphics/screens/flat_board.png");
     standing = loadPieceTextures(rendererPtr, assets / "external_graphics/standing/decoded.2bpp",
                                  standing_shapes, int(std::size(standing_shapes)));
     flatPieces = loadPieceTextures(

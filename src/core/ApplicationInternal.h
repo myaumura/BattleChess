@@ -6,7 +6,12 @@
 #include "object/GameTextures.h"
 #include "system/SDLHelpers.h"
 #include "ui/UIState.h"
+#include "ui/MoveList.h"
+#include "ui/MenuBar.h"
 #include "drawing/AnimationHost.h"
+#include "drawing/BoardRenderer.h"
+#include "drawing/BoardLayout.h"
+#include "drawing/FigureRenderer.h"
 #include "features/idle/IdleAnimator.h"
 #include "features/lichess/LichessState.h"
 #include "management/ComputerPlayer.h"
@@ -28,11 +33,11 @@ struct ApplicationOptions {
 
 /* Internal host interface. The UI and game state belong to the SDL thread; the
  * recovered C engine and asynchronous hosts keep their existing interfaces.
- * Window, renderer, textures and animation outlive Application in runApplication. */
+ * Window, renderer, artwork and animation outlive Application in runApplication. */
 class Application {
   public:
     Application(const ApplicationOptions &, SDL_Window *, SDL_Renderer *, GameTextures &,
-                AnimationHost &, uint32_t &randomState);
+                const BackgroundRenderer &, AnimationHost &, uint32_t &randomState);
     ~Application();
     int run();
 
@@ -41,32 +46,32 @@ class Application {
     SDL_Window *window;
     SDL_Renderer *rendererPtr;
     GameTextures &textures;
+    const BackgroundRenderer &background;
     AnimationHost &animation;
+    BoardRenderer boardRenderer;
+    FigureRenderer figureRenderer;
     GameState gameState;
     SavedGame savedGame;
     ComputerPlayer computer;
     ModemHost modem;
     Cursor blockedCursor, thinkingCursor, checkedCursor;
     UIState ui;
+    BoardLayout boardLayout{ui};
     IdleAnimator idle;
     LichessState lichess;
 
-    int fillWidth = 0, fillHeight = 0;
     int presentedWidth = 0, presentedHeight = 0;
     int presentedOutputWidth = 0, presentedOutputHeight = 0;
     bool drawingFrame = false;
     std::exception_ptr resizeDrawError;
-    static constexpr int kFlatViewMargin = 8;
-    static constexpr int kFlatViewLeft = flat_hit_x[0] - kFlatViewMargin;
-    static constexpr int kFlatViewWidth = flat_hit_x[8] + kFlatViewMargin - kFlatViewLeft;
-    static constexpr int kPanelHeight = 112, kCapturedHeight = 26;
-    struct PanelToken {
-        std::string text;
-        int ply; // Move index, or -1 for a move number.
-        int x, row, width;
-    };
-    std::vector<game::BCGame> panelLine;
-    std::vector<std::string> panelSan;
+    MoveList moveList;
+    MenuBar menuBar{{
+        [this](int menu) -> const OriginalMenu & { return menuResource(menu); },
+        [this](int menu) { return menuVisible(menu); },
+        [this](int menu, int item) { return menuItemEnabled(menu, item); },
+        [this](int menu, int item, const char *label) { return menuLabel(menu, item, label); },
+        [this](int menu, int item) { return menuChecked(menu, item); },
+    }};
     int gifProgressFrames = 0;
     bool gifProgressCaptured = false;
     bool running = true, quitting = false;
@@ -85,17 +90,13 @@ class Application {
     ModemCheckStage modemCheckStage = ModemCheckStage::localMove;
     Uint64 modemCheckDeadline = 0;
 
-    // In the dual view, enlarge the perspective board by a whole number of pixels.
-    int boardZoom = 1;
-    static constexpr int kMaxBoardZoom = 4;
-    Texture perspectiveTarget{nullptr, SDL_DestroyTexture};
-
     void requestQuit();
 
     // Menus
-    static constexpr int kActionsMenu = 7, kLichessMenu = 8, kViewMenu = 9;
+    static constexpr int kActionsMenu = 7, kLichessMenu = 8, kViewMenu = MenuBar::kViewMenu;
     static constexpr int kExportPgnItem = 0, kImportPgnItem = 1, kExportGifItem = 2;
-    static constexpr int kAnimationSpeedItem = 0, kBothBoardsItem = 1, kFullScreenItem = 2;
+    static constexpr int kAnimationSpeedItem = MenuBar::kAnimationSpeedItem;
+    static constexpr int kBothBoardsItem = 1, kFullScreenItem = 2;
     static constexpr int kIdleAnimationsItem = 3, kCoordinatesItem = 4, kCapturedItem = 5;
     static constexpr int kRotateItem = 6, kAutoRotateItem = 7, kRotate3DItem = 8;
     // Native Lichess menu rows.
@@ -121,39 +122,17 @@ class Application {
     static constexpr int kTokenPrompt = 900, kUsernamePrompt = 901;
     // Native alert commands beyond the original ones.
     static constexpr int kConfirmAcceptChallenge = 20, kConfirmAcceptDraw = 21, kConfirmResign = 22;
-    static constexpr int kMenuWidth = 250;
 
     // Native GIF side prompt, held in ui.alertId like the resource-backed alerts.
     static constexpr int kGifSideAlert = 950;
     bool gifFromBlack = false, gifPromptDefaultBlack = false;
 
-    bool largeLayout() const {
-        return dualView() && boardZoom > 1;
-    }
-    int dualCanvasWidth(int zoom) const;
-    int dualCanvasHeight(int zoom) const;
-    int columnLeft() const;
-    SDL_Rect perspectiveRect() const;
-    bool overBoard(int x, int y) const;
-
-    // The panel spans the boards at 1x and sits under the flat board at larger zooms.
-    struct PanelGeometry {
-        int left, top, width, height;
-        int movesLeft, movesRight, movesTop, movesRows;
-        int capturedTop;
-        bool stacked;
-    };
-    PanelGeometry panelGeometry() const;
     const OriginalMenu &menuResource(int index);
     bool menuVisible(int index) const;
-    int menuHeadingX(int index) const;
-    int menuLeft(int index) const;
+    const char *menuLabel(int menu, int item, const char *label) const;
+    bool menuChecked(int menu, int item) const;
     bool menuItemEnabled(int menu, int item);
     void performMenuAction(int menu, int item);
-    int menuHeadingAt(int x, int y);
-    SDL_Rect speedMenuBounds() const;
-    void trackMenu(int x, int y);
-    void closeMenu();
 
     // Dialogs
     void showAlert(const std::string &value);
@@ -167,11 +146,6 @@ class Application {
     void handleEvent(const SDL_Event &);
     void handlePointerRelease(int x, int y);
     void handlePointerPress(int x, int y);
-    int boardSquareAt(int x, int y) const;
-    // The 3D board is drawn from Black's side (View → Rotate 3D Board Too).
-    bool rotated3D() const {
-        return ui.rotate3D && ui.rotateFlat && !ui.editing;
-    }
     void setBothBoards(bool on);
 
     // Saved games and exports
@@ -199,12 +173,9 @@ class Application {
     void updateAutoRotate();
     void updateModem();
 
-    // Board, menus and dialogs (ApplicationRender.cpp).
+    // Frame composition and board layout (ApplicationRender.cpp).
     static bool SDLCALL redrawOnLiveResize(void *userdata, SDL_Event *event);
     void render(bool saveScreenshot = true);
-    bool dualView() const;
-    int viewWidth() const;
-    int flatViewOrigin() const;
     void applyLayout(bool resizeWindow);
     const recoveredCore::Position &flatViewPosition() const;
     void renderBoard();
@@ -225,7 +196,7 @@ class Application {
                          const std::string &opponent);
     void lichessLeaveGame();
 
-    // Lobby (ApplicationLichess.cpp).
+    // Lobby (LichessLobbyUI.cpp).
     enum LobbyButton {
         kLobbyOpen,
         kLobbyDecline,
@@ -274,13 +245,9 @@ class Application {
     void acceptLichessPrompt();
 
     // Information panel and full screen (ApplicationPanel.cpp).
-    int viewHeight() const;
     std::array<std::vector<uint8_t>, 2> capturedPieces() const;
     void renderCaptured(int top, int width);
     void renderBelowBoard();
-    void renderCoordinates(bool viewFlat, bool rotated);
-    const std::vector<std::string> &panelMoves();
-    std::vector<PanelToken> panelTokens();
     void renderPanel();
     void handlePanelPress(int x, int y);
     bool fullscreen() const;

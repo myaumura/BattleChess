@@ -1,0 +1,142 @@
+#include "drawing/AnimationRenderer.h"
+#include "drawing/BackgroundRenderer.h"
+#include "Presentation.h"
+#include "animation_data.hpp"
+#include "original.hpp"
+#include <algorithm>
+#include <iterator>
+#include <stdexcept>
+#include <utility>
+
+namespace {
+    std::vector<unsigned> spriteDrawOrder(const animation::BCAnimation &scene) {
+        std::vector<unsigned> order;
+        for (unsigned i = 0; i < 32; ++i)
+            if (scene.sprites[i].visible)
+                order.push_back(i);
+        // Native platform adapter (no direct original address): compare sprite depth and preserve
+        // the recovered overlap priority.
+        std::stable_sort(order.begin(), order.end(), [&](unsigned leftIndex, unsigned rightIndex) {
+            auto &leftSprite = scene.sprites[leftIndex];
+            auto &rightSprite = scene.sprites[rightIndex];
+            return leftSprite.y < rightSprite.y ||
+                   (leftSprite.y == rightSprite.y && leftSprite.order > rightSprite.order);
+        });
+        return order;
+    }
+} // namespace
+
+AnimationRenderer::AnimationRenderer(SDL_Renderer *renderer, const BackgroundRenderer &background,
+                                     std::vector<uint8_t> pixels)
+    : renderer(renderer), background(background), images(renderer), pixels(std::move(pixels)) {
+    textures.reserve(std::size(animation_frames) * 2);
+    for (size_t i = 0; i < std::size(animation_frames) * 2; ++i)
+        textures.emplace_back(nullptr, SDL_DestroyTexture);
+    for (auto &frameData : animation_frames)
+        if (frameData.width < 0 || frameData.height < 0 ||
+            uint64_t(frameData.offset) + uint64_t(frameData.width) * frameData.height >
+                this->pixels.size())
+            throw std::runtime_error("Invalid animation pixel span");
+}
+
+SDL_Texture *AnimationRenderer::frameTexture(unsigned frame, unsigned color) {
+    if (frame >= std::size(animation_frames))
+        throw std::runtime_error("Animation frame outside catalog");
+    auto &texture = textures[frame * 2 + (color != 0)];
+    if (!texture)
+        texture = makeTexture(frame, color, nullptr);
+    return texture.get();
+}
+
+// Native platform adapter (no direct original address): convert indexed frames to SDL textures,
+// applying the recovered fade masks before recoloring.
+Texture AnimationRenderer::makeTexture(unsigned frame, unsigned color, const Fade *fade) const {
+    if (frame >= std::size(animation_frames))
+        throw std::runtime_error("Animation frame outside catalog");
+    const auto &data = animation_frames[frame];
+    Surface surface(SDL_CreateSurface(data.width, data.height, SDL_PIXELFORMAT_RGBA32),
+                    SDL_DestroySurface);
+    require(bool(surface), "Animation surface");
+    fillFrameSurface(surface.get(), frame, color, fade);
+    Texture texture(SDL_CreateTextureFromSurface(renderer, surface.get()), SDL_DestroyTexture);
+    require(bool(texture), "Animation texture");
+    SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST);
+    return texture;
+}
+
+void AnimationRenderer::fillFrameSurface(SDL_Surface *surface, unsigned frame, unsigned color,
+                                         const Fade *fade) const {
+    auto frameData = animation_frames[frame];
+    // Original fade ORs 16-bit words in the padded 2-bit shape, before side recoloring.
+    int stride = ((frameData.width + 7) >> 2) & ~1;
+    for (int y = 0; y < frameData.height; ++y)
+        for (int x = 0; x < frameData.width; ++x) {
+            uint8_t pixel = pixels[frameData.offset + y * frameData.width + x];
+            if (fade) {
+                int wordIndex = (y * stride + x / 4) / 2;
+                int bitShift = 14 - 2 * (x % 8);
+                for (int phaseIndex = 0; phaseIndex <= fade->phase; ++phaseIndex)
+                    pixel |=
+                        (uint16_t(~fade->masks[(phaseIndex + wordIndex) & 15]) >> bitShift) & 3;
+            }
+            pixel = presentation::pixel(pixel, color ? 0 : 1);
+            auto *rgba = static_cast<uint8_t *>(surface->pixels) + y * surface->pitch + 4 * x;
+            rgba[0] = rgba[1] = rgba[2] = pixel == 1 ? 0 : 255;
+            rgba[3] = pixel == 3 ? 0 : 255;
+        }
+}
+
+// Native platform adapter (no direct original address): paint the board and visible sprites in
+// their depth order.
+void AnimationRenderer::draw(const animation::BCAnimation &scene, const View &view,
+                             const Fade &fade) {
+    SDL_Rect viewport{0, 20, 512, 330};
+    require(SDL_SetRenderClipRect(renderer, &viewport), "Animation clipping");
+    if (view.backdrop)
+        background.drawBoard(scene.flat, "Animation backdrop");
+    for (unsigned index : spriteDrawOrder(scene)) {
+        const auto &sprite = scene.sprites[index];
+        if (sprite.square == view.idleSquare)
+            drawFrame(view.idleFrame, sprite.color, sprite.x, sprite.y);
+        else
+            drawSprite(sprite, view, scene.flat, int(index) == fade.sprite ? &fade : nullptr);
+    }
+    require(SDL_SetRenderClipRect(renderer, nullptr), "Restore clipping");
+}
+
+void AnimationRenderer::drawFrame(unsigned frame, bool white, int x, int y) {
+    auto *texture = frameTexture(frame, white);
+    auto frameData = animation_frames[frame];
+    SDL_FRect destination{float(x - frameData.hx), float(20 + y - frameData.hy),
+                          float(frameData.width), float(frameData.height)};
+    images.draw(texture, destination, nullptr, "Idle frame");
+}
+
+int AnimationRenderer::mirrorFlatAxis(int value, bool vertical) {
+    const int *anchors = vertical ? flat_y : flat_x; // First row of flat_x: the columns.
+    int segment = 0;
+    while (segment < 6 && value > anchors[segment + 1])
+        ++segment;
+    double t = double(value - anchors[segment]) / (anchors[segment + 1] - anchors[segment]);
+    double mirrored = anchors[7 - segment] + t * (anchors[6 - segment] - anchors[7 - segment]);
+    return int(mirrored < 0 ? mirrored - 0.5 : mirrored + 0.5);
+}
+
+void AnimationRenderer::drawSprite(const animation::BCAnimSprite &sprite, const View &view,
+                                   bool flat, const Fade *fade) {
+    // A mirrored scene swapped the sides for planning; draw each piece in its real color.
+    const unsigned color = sprite.color ^ unsigned(view.sceneMirrored && !flat);
+    Texture temporary(nullptr, SDL_DestroyTexture);
+    if (fade)
+        temporary = makeTexture(sprite.frame, color, fade);
+    SDL_Texture *texture = fade ? temporary.get() : frameTexture(sprite.frame, color);
+    const auto &frameData = animation_frames[sprite.frame];
+    int x = sprite.x, y = sprite.y;
+    if (view.mirrorFlat && flat) {
+        x = mirrorFlatAxis(x, false);
+        y = mirrorFlatAxis(y, true);
+    }
+    SDL_FRect destination{float(x - frameData.hx), float(20 + y - frameData.hy),
+                          float(frameData.width), float(frameData.height)};
+    images.draw(texture, destination, nullptr, "Animation sprite");
+}

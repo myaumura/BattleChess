@@ -64,7 +64,7 @@ void Application::syncAnimation() {
         // Online Fast animations play at least at 2x; everything else at the chosen speed.
         animation.minimumSpeed = lichess.game.fastPending ? 2 : 1;
         lichess.game.fastPending = false;
-        animation.mirror3D = rotated3D();
+        animation.mirror3D = boardLayout.rotated3D();
         animation.begin(gameState.session.animationBefore, *gameState.session.pending, ui.flat);
         gameState.session.pending.reset();
         gameState.session.pendingSent = false;
@@ -99,7 +99,7 @@ void Application::finishTurn() {
             animationPlan::checkmateMove(&gameState.session.game, &mate)) {
             gameState.session.mateAnimationDone = true;
             animation.minimumSpeed = 1;
-            animation.mirror3D = rotated3D();
+            animation.mirror3D = boardLayout.rotated3D();
             animation.begin(gameState.session.game.position, mate, ui.flat);
         } else if ((outcome == adjudication::Outcome::checkmate ||
                     outcome == adjudication::Outcome::stalemate) &&

@@ -1,5 +1,6 @@
 #include "core/Application.h"
 #include "core/ApplicationInternal.h"
+#include "drawing/BackgroundRenderer.h"
 #include "drawing/LaunchScreen.h"
 #include "ui/MacCursor.h"
 #include "Adjudication.h"
@@ -85,24 +86,28 @@ int runApplication(int argc, char **argv) {
     if (!options.smoke && !options.animationCheck && !options.modemCheck &&
         !showLaunchScreen(rendererPtr, assets))
         return 0;
+    BackgroundRenderer background(rendererPtr, assets);
     GameTextures textures(rendererPtr, assets, options.check);
     // Original initialized DATA 0xffd14; book, search and fades share one stream.
     uint32_t randomState = 1;
-    AnimationHost animation(rendererPtr, assets, options.data / "animation_pixels.bin",
+    AnimationHost animation(rendererPtr, background, assets, options.data / "animation_pixels.bin",
                             randomState);
     animation.fast = options.smoke || options.animationCheck;
     animation.mirror3D = options.rotate3D;
     if (options.animationCheck)
         return checkAnimation(animation, rendererPtr, options.screenshotPath);
-    Application application(options, window.get(), rendererPtr, textures, animation, randomState);
+    Application application(options, window.get(), rendererPtr, textures, background, animation,
+                            randomState);
     return application.run();
 }
 
 Application::Application(const ApplicationOptions &options, SDL_Window *window,
-                         SDL_Renderer *renderer, GameTextures &textures, AnimationHost &animation,
+                         SDL_Renderer *renderer, GameTextures &textures,
+                         const BackgroundRenderer &background, AnimationHost &animation,
                          uint32_t &randomState)
     : options(options), window(window), rendererPtr(renderer), textures(textures),
-      animation(animation), gameState(options.smoke), computer(randomState),
+      background(background), animation(animation), boardRenderer(renderer, background),
+      figureRenderer(renderer, textures, animation), gameState(options.smoke), computer(randomState),
       modem(options.serialPath),
       blockedCursor(loadCursor(options.data / "assets/raw/System_CURS_4.bin")),
       thinkingCursor(loadCursor(options.data / "assets/raw/CURS_400.bin")),
@@ -160,11 +165,11 @@ void Application::requestQuit() {
 bool Application::idleAllowed() const {
     const auto &session = gameState.session;
     // Idle clips are positioned for the White-side perspective.
-    return !ui.flat && !rotated3D() && !ui.editing && !lichess.game.active && !animation.busy() &&
-           !session.pending && !session.promotionWalk && !session.mateAnimationDone &&
-           session.promotion.empty() && ui.menu < 0 && !ui.alertId && !ui.textDialog.open &&
-           !ui.fileWaiting && !computer.busy() && !modem.busy() &&
-           playerForSide(gameState.settings, session.game.position.side) == 0 &&
+    return !ui.flat && !boardLayout.rotated3D() && !ui.editing && !lichess.game.active &&
+           !animation.busy() && !session.pending && !session.promotionWalk &&
+           !session.mateAnimationDone && session.promotion.empty() && !menuBar.isOpen() &&
+           !ui.alertId && !ui.textDialog.open && !ui.fileWaiting && !computer.busy() &&
+           !modem.busy() && playerForSide(gameState.settings, session.game.position.side) == 0 &&
            adjudication::adjudicate(session.game) == adjudication::Outcome::ongoing;
 }
 
