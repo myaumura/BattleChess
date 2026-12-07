@@ -22,6 +22,10 @@ class PGNExport {
     static std::string serialize(const std::vector<game::BCGame> &past, const game::BCGame &current,
                                  const Tags &tags);
 
+    /* Recover one committed move from consecutive session snapshots. */
+    static bool recoverMove(const game::BCGame &before, const game::BCGame &after,
+                            game::BCMove &move);
+
     /* Standard Algebraic Notation for a legal move, including check suffixes. */
     static std::string sanMove(const game::BCGame &game, const game::BCMove &move);
 

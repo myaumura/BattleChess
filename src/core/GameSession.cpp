@@ -18,6 +18,7 @@ bool GameSession::apply(game::BCMove move, bool animate, bool computerMove) {
         endingAnnounced = false;
         past.push_back(before);
         future.clear();
+        importedEnding.reset();
         selected = -1;
         animationBefore = before.position;
         if (animate)
@@ -85,5 +86,5 @@ void GameSession::replay() {
     game = future.back();
     future.pop_back();
     selected = -1;
-    endingAnnounced = false;
+    endingAnnounced = importedEnding == past.size();
 }

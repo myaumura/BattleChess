@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -380,7 +381,7 @@ void Application::checkBoardInteraction() {
                                20 + (ys[row] + ys[row + 1]) / 2);
         }
         syncAnimation();
-        animation.finishForCheck();
+        animation.finishImmediately();
         if (session.game.position.board[0x34].piece != 6 || session.game.position.side != 1)
             throw std::runtime_error("Click-path e4 failed");
         performMenuAction(1, 1);
@@ -390,6 +391,68 @@ void Application::checkBoardInteraction() {
         if (session.game.position.board[0x34].piece != 6)
             throw std::runtime_error("Replay failed");
     }
+}
+
+void Application::checkPgnImportAndGifExport(const fs::path &directory) {
+    auto writeText = [](const fs::path &path, const char *text) {
+        std::ofstream out(path, std::ios::binary);
+        require(bool(out << text), "Write import fixture");
+    };
+    // A finished game loads at its final position without the resetting ending alert.
+    writeText(directory / "mate.pgn",
+              "[White \"Smoke\"]\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0\n");
+    receiveFileResult({FileOperation::importPgn, (directory / "mate.pgn").string(), {}});
+    if (alertId || session.past.size() != 7 || !session.endingAnnounced ||
+        session.game.position.board[0x65].piece != 2 || session.computerRequested)
+        throw std::runtime_error("PGN import did not load the game");
+    finishTurn();
+    if (alertId)
+        throw std::runtime_error("Imported finished game raised an ending alert");
+
+    // Record the 3D view through the original animations, including capture and mate.
+    fs::path gifPath = directory / "mate.gif";
+    writeText(gifPath, "old GIF");
+    bool savedFlat = flat, savedFast = animation.fast;
+    flat = false;
+    animation.begin(session.past.back().position,
+                    session.game.history[session.game.historyCount - 1], flat);
+    animation.finishImmediately();
+    SDL_Texture *previousTarget = SDL_GetRenderTarget(rendererPtr);
+    game::BCGame before = session.past[1];
+    session.past[1] = session.past.front();
+    if (exportGifFile(gifPath) || !alertId || std::ifstream(gifPath).peek() != 'o')
+        throw std::runtime_error("Failed GIF export overwrote the destination");
+    dismissAlert(1);
+    session.past[1] = before;
+    if (exportGifFile(directory / "mate") < 40 || alertId)
+        throw std::runtime_error("GIF export failed");
+    std::ifstream gif(gifPath, std::ios::binary);
+    char header[6]{};
+    gif.read(header, 6);
+    if (std::string(header, 6) != "GIF89a")
+        throw std::runtime_error("GIF export wrote too little");
+    if (!animation.displays(session.game.position, flat) || animation.busy() ||
+        animation.fast != savedFast || SDL_GetRenderTarget(rendererPtr) != previousTarget ||
+        session.past.size() != 7)
+        throw std::runtime_error("GIF export changed live state");
+    flat = savedFlat;
+
+    // The imported moves are ordinary history: Take Back reopens the game.
+    performMenuAction(1, 1);
+    if (session.past.size() != 6 || session.endingAnnounced)
+        throw std::runtime_error("Take Back after PGN import failed");
+    performMenuAction(1, 2);
+    finishTurn();
+    if (alertId || animation.busy() || session.past.size() != 7 || !session.endingAnnounced)
+        throw std::runtime_error("Replay did not restore the imported ending");
+
+    // A bad file reports the move and leaves the current game alone.
+    writeText(directory / "bad.pgn", "1. e4 e5 2. Ke3 *\n");
+    receiveFileResult({FileOperation::importPgn, (directory / "bad.pgn").string(), {}});
+    if (!alertId || message != "Unable to import PGN. Illegal move: 2. Ke3" ||
+        session.past.size() != 7)
+        throw std::runtime_error("Invalid PGN was not rejected");
+    dismissAlert(1);
 }
 
 void Application::preparePromotionPosition() {
@@ -409,12 +472,12 @@ void Application::checkPromotionSelection() {
     if (session.promotion.size() != 4)
         throw std::runtime_error("Promotion chooser failed");
     syncAnimation();
-    animation.finishForCheck();
+    animation.finishImmediately();
     handlePointerPress(200, 150);
     if (session.game.position.board[0x70].piece != 2)
         throw std::runtime_error("Promotion selection failed");
     syncAnimation();
-    animation.finishForCheck();
+    animation.finishImmediately();
     session = GameSession();
 }
 
@@ -511,6 +574,7 @@ void Application::checkGameDialogs() {
     checkBoardSetup();
     checkCheckmateReset();
     checkStalemateReset();
+    checkPgnImportAndGifExport(temporary);
     resetGame();
     performMenuAction(0, 4);
 }
@@ -519,15 +583,15 @@ void Application::checkSavedGameDialogs(const fs::path &temporary) {
     session.click(52);
     session.click(36);
     syncAnimation();
-    animation.finishForCheck();
-    receiveFileResult({2, (temporary / "game").string(), {}});
+    animation.finishImmediately();
+    receiveFileResult({FileOperation::save, (temporary / "game").string(), {}});
     assert(!alertId && fs::file_size(currentFile) == 78);
     auto path = currentFile;
     checkNewGameConfirmation();
-    receiveFileResult({1, path.string(), {}});
+    receiveFileResult({FileOperation::open, path.string(), {}});
     assert(!alertId && session.game.position.board[0x34].piece == 6 && session.past.empty());
     auto before = session.game.position;
-    receiveFileResult({1, (temporary / "missing").string(), {}});
+    receiveFileResult({FileOperation::open, (temporary / "missing").string(), {}});
     assert(alertId == 406 && session.game.position.board[0x34].piece == before.board[0x34].piece);
     dismissAlert(1);
 }
@@ -576,11 +640,11 @@ void Application::checkCheckmateReset() {
         session.click(presentation::engineToDisplay(pair.first));
         session.click(presentation::engineToDisplay(pair.second));
         syncAnimation();
-        animation.finishForCheck();
+        animation.finishImmediately();
     }
     finishTurn();
     assert(session.mateAnimationDone);
-    animation.finishForCheck();
+    animation.finishImmediately();
     finishTurn();
     assert(alertId == 406 && message == "Check and mate.");
     dismissAlert(1);
@@ -649,7 +713,7 @@ void Application::checkAboutAndPromotionWalk() {
     session.click(presentation::engineToDisplay(0x60));
     session.click(presentation::engineToDisplay(0x70));
     syncAnimation();
-    animation.finishForCheck();
+    animation.finishImmediately();
     assert(session.promotionWalk && session.game.position.board[0x60].piece == 6 &&
            animation.scene.board[presentation::engineToDisplay(0x70)]);
 }
@@ -678,7 +742,7 @@ void Application::checkThinkingTime() {
         fs::temp_directory_path() / ("battlechess-time-" + std::to_string(SDL_GetTicksNS()));
     saveGame(temporary);
     performMenuAction(3, 2);
-    receiveFileResult({1, temporary.string(), {}});
+    receiveFileResult({FileOperation::open, temporary.string(), {}});
     std::error_code error;
     fs::remove(temporary, error);
     currentFile.clear();
@@ -710,7 +774,7 @@ void Application::checkLoadedPlayerModes() {
         fs::temp_directory_path() / ("battlechess-human-" + std::to_string(SDL_GetTicksNS()));
     saveGame(humanSave);
     performMenuAction(2, 3);
-    receiveFileResult({1, humanSave.string(), {}});
+    receiveFileResult({FileOperation::open, humanSave.string(), {}});
     std::error_code humanSaveError;
     fs::remove(humanSave, humanSaveError);
     currentFile.clear();
@@ -720,7 +784,7 @@ void Application::checkLoadedPlayerModes() {
         fs::temp_directory_path() / ("battlechess-computer-" + std::to_string(SDL_GetTicksNS()));
     saveGame(computerSave);
     performMenuAction(2, 2);
-    receiveFileResult({1, computerSave.string(), {}});
+    receiveFileResult({FileOperation::open, computerSave.string(), {}});
     std::error_code computerSaveError;
     fs::remove(computerSave, computerSaveError);
     currentFile.clear();
@@ -734,7 +798,7 @@ void Application::checkForcedComputerMove() {
     waitForComputerResult();
     assert(!computer.busy() && session.past.size() == 1 && session.pending);
     syncAnimation();
-    animation.finishForCheck();
+    animation.finishImmediately();
 }
 
 void Application::checkMoveHintAndHistory() {
@@ -758,7 +822,7 @@ void Application::checkComputerForceAndReset() {
     waitForComputerResult();
     assert(!computer.busy() && session.past.size() == 2 && session.pending);
     syncAnimation();
-    animation.finishForCheck();
+    animation.finishImmediately();
     performMenuAction(2, 3);
     updateComputer();
     performMenuAction(0, 0);

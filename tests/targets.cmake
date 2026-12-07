@@ -50,9 +50,17 @@ add_executable(setup_ui_check tests/SetupUICheck.cpp)
 target_link_libraries(setup_ui_check PRIVATE board_ui)
 add_test(NAME setup_ui_recovery COMMAND setup_ui_check)
 
-add_executable(pgn_export_check tests/PgnExportCheck.cpp)
+add_executable(pgn_export_check tests/PGNExportCheck.cpp)
 target_link_libraries(pgn_export_check PRIVATE pgn_export)
 add_test(NAME pgn_export COMMAND pgn_export_check)
+
+add_executable(pgn_import_check tests/PGNImportCheck.cpp)
+target_link_libraries(pgn_import_check PRIVATE pgn_export)
+add_test(NAME pgn_import COMMAND pgn_import_check)
+
+add_executable(gif_writer_check tests/GIFWriterCheck.cpp)
+target_link_libraries(gif_writer_check PRIVATE gif_writer)
+add_test(NAME gif_writer COMMAND gif_writer_check)
 
 add_executable(animation_check tests/AnimationCheck.cpp)
 target_link_libraries(animation_check PRIVATE recovered_core)

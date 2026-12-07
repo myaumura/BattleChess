@@ -37,6 +37,8 @@ namespace game {
     constexpr int kHistoryCapacity = 103;
     constexpr int kSearchHistoryCapacity = kHistoryCapacity + 24;
 
+    constexpr unsigned kExplicitCastling = 1u << 4;
+
     struct BCGame {
         recoveredCore::Position position;
         /* Original committed slots 1..103 plus hypothetical search slots 104..127.
@@ -44,6 +46,8 @@ namespace game {
         BCMove history[kSearchHistoryCapacity];
         /* Number of retained records, including hypothetical moves during search. */
         size_t historyCount;
+        /* Zero uses recovered history; FEN rights store Q, K, q, k in bits 0..3. */
+        unsigned explicitCastlingRights;
     };
 
     /* Game lifecycle and committed moves. */

@@ -61,6 +61,8 @@ When renaming a file, update every include and CMake source path. Their case mus
 
 [config/clang-format.yaml](../config/clang-format.yaml) is the formatter configuration. It uses LLVM style with four-space indentation, a 100-column limit and opening braces on the same line. Functions, conditionals and loops use multiline bodies. Include sorting is disabled.
 
+Put each enum case on its own line, with a trailing comma after the last case.
+
 Indent the contents of every namespace, including anonymous namespaces, by four spaces (`NamespaceIndentation: All`). Keep implementation helpers and constants in anonymous namespaces inside `.cpp` files, as in [ResourceDialog.cpp](../src/core/ResourceDialog.cpp) and [SetupUI.cpp](../src/features/board/SetupUI.cpp). A named module namespace can group public declarations and definitions; update its callers together when introducing one.
 
 Example from `SetupUI.cpp`:

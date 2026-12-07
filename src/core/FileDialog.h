@@ -4,15 +4,21 @@
 #include <SDL3/SDL.h>
 #include <string>
 
+enum class FileOperation : int {
+    open = 1,
+    save,
+    exportPgn,
+    importPgn,
+    exportGif,
+};
+
 struct FileResult {
-    int operation;
+    FileOperation operation;
     std::string path;
     std::string error;
 };
 
 Uint32 registerFileDialogEvent();
-void showFileDialog(SDL_Window *, bool write, const std::string &currentPath);
-/* Reports FileResult::operation 3 with the chosen .pgn destination. */
-void showPgnExportDialog(SDL_Window *, const std::string &suggestedPath);
+void showFileDialog(SDL_Window *, FileOperation, const std::string &suggestedPath);
 
 #endif

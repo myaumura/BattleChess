@@ -284,13 +284,21 @@ void AnimationHost::cancel() {
     audio = nullptr;
 }
 // Native platform adapter (no direct original address): drive playback without delays for a bounded
-// verification run.
-void AnimationHost::finishForCheck() {
-    bool saved = fast;
+// recording or verification run.
+void AnimationHost::finishImmediately(const std::function<void()> &afterStep) {
+    struct RestoreSpeed {
+        bool &fast;
+        bool previous;
+        ~RestoreSpeed() {
+            fast = previous;
+        }
+    } restore{fast, fast};
     fast = true;
-    for (unsigned i = 0; running && i < 20000; ++i)
+    for (unsigned i = 0; running && i < 20000; ++i) {
         tick(scene.previousTicks + 6);
-    fast = saved;
+        if (afterStep)
+            afterStep();
+    }
     if (running)
         throw std::runtime_error("Animation did not terminate");
 }
@@ -434,7 +442,9 @@ void AnimationHost::fade(void *context, unsigned sprite) {
     for (int fadePhase = 0; fadePhase < 16; ++fadePhase) {
         self.fadePhase = fadePhase;
         self.scene.sprites[sprite].order = ++self.scene.order;
-        if (!self.fast)
+        if (self.fadeFrame)
+            self.fadeFrame();
+        else if (!self.fast)
             self.presentFadeFrame();
     }
     self.scene.sprites[sprite].visible = 0;

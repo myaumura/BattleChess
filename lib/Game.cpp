@@ -173,6 +173,8 @@ namespace game {
     unsigned castlingRights(const BCGame *game, unsigned side) {
         if (!game || side > 1)
             return 0;
+        if (game->explicitCastlingRights & kExplicitCastling)
+            return (game->explicitCastlingRights >> (side * 2)) & 3u;
         int homeRank = side ? 0x70 : 0;
         if (!castlePieceUnmoved(game, side, homeRank + 4, 1))
             return 0;
@@ -413,6 +415,18 @@ namespace game {
          * Purpose: Switch sides; only committed moves run the original history-window shift. */
         void finishMove(BCGame *game, BCMove move, int committed) {
             uint8_t movingSide = game->position.side;
+            if (game->explicitCastlingRights & kExplicitCastling) {
+                unsigned home = movingSide ? 0x70 : 0;
+                unsigned opponentHome = home ^ 0x70;
+                unsigned lost = 0;
+                if (move.from == home + 4)
+                    lost |= 3u << (movingSide * 2);
+                if (move.from == home || move.from == home + 7)
+                    lost |= 1u << (movingSide * 2 + (move.from != home));
+                if (move.to == opponentHome || move.to == opponentHome + 7)
+                    lost |= 1u << (game->position.opponent * 2 + (move.to != opponentHome));
+                game->explicitCastlingRights &= ~lost;
+            }
             game->position.side = game->position.opponent;
             game->position.opponent = movingSide;
             if (committed && game->historyCount == kHistoryCapacity) {

@@ -3,9 +3,12 @@
 #include "Presentation.h"
 #include "Adjudication.h"
 #include "features/pgn/PGNExport.h"
+#include "features/pgn/PGNImport.h"
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <iterator>
+#include <utility>
 #include <stdexcept>
 
 /* Native MENU-resource lookup; no original address. Keep titles, actions
@@ -15,7 +18,9 @@ const OriginalMenu &Application::menuResource(int index) {
     if (index == 0) {
         static const std::vector<OriginalItem> items = [] {
             std::vector<OriginalItem> items(std::begin(menu_401), std::end(menu_401));
-            items.insert(items.end(), {{"-", 0}, {"Export PGN...", 'E'}});
+            items.insert(
+                items.end(),
+                {{"-", 0}, {"Export PGN...", 'E'}, {"Import PGN...", 'I'}, {"Export GIF...", 'G'}});
             return items;
         }();
         static const OriginalMenu fileMenu{401, "File", items.data(), int(items.size())};
@@ -113,13 +118,21 @@ void Application::receiveFileResult(const FileResult &result) {
     }
     if (result.path.empty())
         return;
-    if (result.operation == 2) {
+    switch (result.operation) {
+    case FileOperation::save:
         saveGame(result.path);
         return;
-    }
-    if (result.operation == 3) {
+    case FileOperation::exportPgn:
         exportPgnFile(result.path);
         return;
+    case FileOperation::importPgn:
+        importPgnFile(result.path);
+        return;
+    case FileOperation::exportGif:
+        exportGifFile(result.path);
+        return;
+    case FileOperation::open:
+        break;
     }
     saveGame::BCSaveFile candidate{};
     recoveredCore::Position position{};
@@ -161,18 +174,60 @@ void Application::receiveFileResult(const FileResult &result) {
         timeControl::selectLevel(&thinkingTime, loaded.level);
 }
 
-/* Native OS picker; no original entry point. Preserve the original save data format. */
-void Application::openFileDialog(bool write) {
-    fileWaiting = true;
-    showFileDialog(window, write, currentFile.string());
+/* Native PGN import; no original entry point. Load the main line as committed moves
+ * so Take Back and Replay can browse it; the board shows the final position. */
+void Application::importPgnFile(const fs::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    PgnImport imported;
+    try {
+        if (!in)
+            throw std::ios_base::failure("Open PGN");
+        std::string text(std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{});
+        imported = importPgn(text);
+    } catch (const std::ios_base::failure &) {
+        showAlert("Unable to open PGN.");
+        return;
+    }
+    if (!imported.error.empty()) {
+        showAlert("Unable to import PGN. " + imported.error);
+        return;
+    }
+    GameSession loaded;
+    loaded.game = imported.start;
+    loaded.past.reserve(imported.moves.size());
+    for (const game::BCMove &move : imported.moves) {
+        if (!loaded.apply(move, false)) {
+            showAlert("Unable to import PGN.");
+            return;
+        }
+    }
+    loaded.bookEligible = false;
+    // A finished game stays on screen: no ending alert, whose OK would reset the board.
+    auto outcome = adjudication::adjudicate(loaded.game);
+    const bool finishedRecord = !imported.result.empty() && imported.result != "*";
+    if (finishedRecord || outcome == adjudication::Outcome::checkmate ||
+        outcome == adjudication::Outcome::stalemate) {
+        loaded.importedEnding = loaded.past.size();
+        loaded.endingAnnounced = true;
+    }
+    loaded.computerRequested =
+        !loaded.endingAnnounced && playerForSide(settings, loaded.game.position.side) == 1;
+    resetGame();
+    session = std::move(loaded);
+    sendBoard();
 }
 
-/* Native PGN picker; no original entry point. Suggest the saved game's name. */
-void Application::openPgnDialog() {
+/* Native OS picker; no original entry point. Exports suggest the saved game's name. */
+void Application::openFileDialog(FileOperation operation) {
+    fs::path suggestion;
+    if (operation == FileOperation::save) {
+        suggestion = currentFile;
+    } else if (operation == FileOperation::exportPgn || operation == FileOperation::exportGif) {
+        suggestion = currentFile.empty() ? fs::path("Battle Chess") : currentFile;
+        suggestion.replace_extension(operation == FileOperation::exportPgn ? ".pgn" : ".gif");
+    }
     fileWaiting = true;
-    fs::path suggestion = currentFile.empty() ? fs::path("Battle Chess.pgn")
-                                              : fs::path(currentFile).replace_extension(".pgn");
-    showPgnExportDialog(window, suggestion.string());
+    showFileDialog(window, operation, suggestion.string());
 }
 
 /* Native PGN export; no original entry point. The 78-byte save holds only the
@@ -211,9 +266,11 @@ bool Application::menuItemEnabled(int m, int item) {
         return m == 5 && item >= 0 && item < 3;
     if (computer.busy())
         return (m == 1 && item == 0) ||
-               (m == 0 && (item == 0 || item == 1 || item == 6 || item == kExportPgnItem)) ||
+               (m == 0 && (item == 0 || item == 1 || item == 6 || item == kExportPgnItem ||
+                           item == kImportPgnItem)) ||
                (m == 2 && (item == 2 || item == 3 || item == 5 || item == 6));
-    return (m == 0 && (item <= 4 || item == 6 || item == kExportPgnItem)) ||
+    return (m == 0 && (item <= 4 || item == 6 || item == kExportPgnItem || item == kImportPgnItem ||
+                       item == kExportGifItem)) ||
            (m == 1 &&
             ((item == 0 && playerForSide(settings, session.game.position.side) == 1) || item == 3 ||
              (item == 1 && !session.past.empty()) || (item == 2 && !session.future.empty()))) ||
@@ -238,15 +295,15 @@ void Application::performMenuAction(int m, int item) {
             confirmAction = 1;
         }
         if (item == 1)
-            openFileDialog(false);
+            openFileDialog(FileOperation::open);
         if (item == 2) {
             if (currentFile.empty())
-                openFileDialog(true);
+                openFileDialog(FileOperation::save);
             else
                 saveGame(currentFile);
         }
         if (item == 3)
-            openFileDialog(true);
+            openFileDialog(FileOperation::save);
         if (item == 4) {
             computer.cancel();
             hint.reset();
@@ -261,7 +318,11 @@ void Application::performMenuAction(int m, int item) {
         if (item == 6)
             requestQuit();
         if (item == kExportPgnItem)
-            openPgnDialog();
+            openFileDialog(FileOperation::exportPgn);
+        if (item == kImportPgnItem)
+            openFileDialog(FileOperation::importPgn);
+        if (item == kExportGifItem)
+            openFileDialog(FileOperation::exportGif);
     }
     if (m == 1 && item == 0) {
         if (computer.busy())

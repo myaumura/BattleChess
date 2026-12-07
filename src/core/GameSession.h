@@ -17,6 +17,7 @@ struct GameSession {
     bool computerRequested = false;
     bool bookEligible = true;
     bool pendingSent = false;
+    std::optional<size_t> importedEnding; // Ply count at the end of a finished imported game.
     std::optional<game::BCMove> pending;
     recoveredCore::Position animationBefore{};
     GameSession();

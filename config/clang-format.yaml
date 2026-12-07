@@ -2,6 +2,7 @@ BasedOnStyle: LLVM
 IndentWidth: 4
 NamespaceIndentation: All
 ColumnLimit: 100
+AllowShortEnumsOnASingleLine: false
 AllowShortFunctionsOnASingleLine: None
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false

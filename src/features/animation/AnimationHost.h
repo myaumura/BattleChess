@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <vector>
 
 class AnimationHost {
@@ -26,14 +27,17 @@ class AnimationHost {
     bool busy() const {
         return running;
     }
-    // Drive playback to completion with a bounded native verification loop.
-    void finishForCheck();
+    // Drive playback without delays, optionally capturing each animation step.
+    void finishImmediately(const std::function<void()> &afterStep = {});
 
     bool soundEnabled = true;
     bool fast = false;
     // Native session preference: 1x through 2x in quarter steps; outside the original save format.
     double speed = 1;
     animation::BCAnimation scene{};
+    // Native recording hook: when set, each of the sixteen fade phases calls it instead of
+    // presenting to the window, so offscreen exports capture the disappearance.
+    std::function<void()> fadeFrame;
 
   private:
     // SDL resources and extracted animation data.

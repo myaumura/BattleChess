@@ -6,9 +6,15 @@ add_library(board_ui STATIC
 target_include_directories(board_ui PUBLIC src)
 target_link_libraries(board_ui PUBLIC recovered_core)
 
-add_library(pgn_export STATIC src/features/pgn/PGNExport.cpp)
+add_library(pgn_export STATIC
+    src/features/pgn/PGNExport.cpp
+    src/features/pgn/PGNImport.cpp
+)
 target_include_directories(pgn_export PUBLIC src)
 target_link_libraries(pgn_export PUBLIC recovered_core)
+
+add_library(gif_writer STATIC src/features/gif/GIFWriter.cpp)
+target_include_directories(gif_writer PUBLIC src)
 
 if(BC_BUILD_APP)
     add_library(sdl_ui STATIC

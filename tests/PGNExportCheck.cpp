@@ -119,6 +119,23 @@ namespace {
         game::init(&unrelated);
         assert(PGNExport::serialize(r.past, unrelated, PGNExport::Tags{}).empty());
     }
+
+    void checkComputerMoveBeyondHumanMoveLimit() {
+        recoveredCore::Position position{};
+        recoveredCore::insertPiece(&position, 1, 0, 0x04);
+        recoveredCore::insertPiece(&position, 1, 1, 0x74);
+        for (unsigned square : {0x11u, 0x13u, 0x15u, 0x17u, 0x51u, 0x53u, 0x55u, 0x57u})
+            recoveredCore::insertPiece(&position, 2, 0, square);
+        game::BCGame before{};
+        assert(setupBoard::commit(&before, &position));
+        game::BCGame after = before;
+        game::BCMove move{0x66, 0x57, 0, 2, 0};
+        assert(!game::apply(&after, move, nullptr));
+        assert(game::killerMoveValid(&after, move) && game::commitSearchMove(&after, move));
+        game::BCMove recovered{};
+        assert(PGNExport::recoverMove(before, after, recovered));
+        assert(recovered.from == move.from && recovered.to == move.to);
+    }
 } // namespace
 
 int main() {
@@ -128,5 +145,6 @@ int main() {
     checkSetupPromotionAndFen();
     checkBlackStartsNumbering();
     checkBrokenHistoryIsRejected();
+    checkComputerMoveBeyondHumanMoveLimit();
     return 0;
 }

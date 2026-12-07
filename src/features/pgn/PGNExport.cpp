@@ -35,22 +35,6 @@ namespace {
         return true;
     }
 
-    /* Recover the committed move from consecutive snapshots instead of the history
-     * array, whose 103-record window drops early moves in long games. */
-    bool findMove(const game::BCGame &before, const game::BCGame &after, game::BCMove &found) {
-        game::BCMove moves[game::kMoveCapacity];
-        size_t count = game::legalMoves(&before, moves);
-        for (size_t i = 0; i < count; ++i) {
-            game::BCGame trial = before;
-            if (game::apply(&trial, moves[i], nullptr) &&
-                samePlacement(trial.position, after.position)) {
-                found = moves[i];
-                return true;
-            }
-        }
-        return false;
-    }
-
     bool isStandardStart(const game::BCGame &game) {
         game::BCGame initial;
         game::init(&initial);
@@ -91,6 +75,30 @@ namespace {
         lineLength += int(token.size());
     }
 } // namespace
+
+bool PGNExport::recoverMove(const game::BCGame &before, const game::BCGame &after,
+                            game::BCMove &found) {
+    game::BCMove moves[game::kMoveCapacity];
+    size_t count = game::legalMoves(&before, moves);
+    for (size_t i = 0; i < count; ++i) {
+        game::BCGame trial = before;
+        if (game::apply(&trial, moves[i], nullptr) &&
+            samePlacement(trial.position, after.position)) {
+            found = moves[i];
+            return true;
+        }
+    }
+    // SEARCHSM can commit moves past the human generator's 80-record limit.
+    if (!after.historyCount || after.historyCount > game::kHistoryCapacity)
+        return false;
+    const game::BCMove &committed = after.history[after.historyCount - 1];
+    game::BCGame trial = before;
+    if (!game::killerMoveValid(&trial, committed) || !game::commitSearchMove(&trial, committed) ||
+        trial.historyCount != after.historyCount || !samePlacement(trial.position, after.position))
+        return false;
+    found = committed;
+    return true;
+}
 
 std::string PGNExport::sanMove(const game::BCGame &game, const game::BCMove &move) {
     std::string san;
@@ -202,7 +210,7 @@ std::string PGNExport::serialize(const std::vector<game::BCGame> &past, const ga
         const game::BCGame &before = past[i];
         const game::BCGame &after = i + 1 < past.size() ? past[i + 1] : current;
         game::BCMove move;
-        if (!findMove(before, after, move))
+        if (!recoverMove(before, after, move))
             return {};
         bool black = before.position.side;
         if (!black)

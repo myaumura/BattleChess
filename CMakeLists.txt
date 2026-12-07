@@ -18,6 +18,7 @@ if(BC_BUILD_APP)
         src/core/ApplicationRender.cpp
         src/core/ApplicationUI.cpp
         src/core/GameSession.cpp
+        src/features/gif/ApplicationRecord.cpp
         "${BC_DATA_DIR}/assets.hpp"
     )
     target_include_directories(battlechess PRIVATE src)
@@ -28,6 +29,7 @@ if(BC_BUILD_APP)
         computer_player
         modem_host
         pgn_export
+        gif_writer
         recovered_core
         presentation
         SDL3::SDL3

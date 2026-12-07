@@ -17,7 +17,12 @@ namespace adjudication {
     int repetitions(const game::BCGame &game, bool searchOnly);
 
     /* Legal-move availability and check state; repetition is handled separately. */
-    enum class Outcome { ongoing, check, checkmate, stalemate };
+    enum class Outcome {
+        ongoing,
+        check,
+        checkmate,
+        stalemate,
+    };
 
     /* Classify the side to move without mutating the game. */
     Outcome adjudicate(const game::BCGame &game);
