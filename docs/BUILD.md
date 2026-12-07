@@ -125,6 +125,8 @@ Enable AddressSanitizer and UndefinedBehaviorSanitizer with Clang or GCC:
 
 The core registers 20 C++ tests, including the PGN importer and GIF writer. The application build registers 28 tests. Python-based host/recovery checks are kept in the separate reverse workspace. CTest sets dummy video and audio drivers for the SDL checks. Run those checks with `ctest --test-dir build --output-on-failure` after building the app.
 
+Standalone C++ checks are grouped under `tests/game`, `tests/drawing`, `tests/management`, `tests/ui`, and `tests/util`. [CTest registrations](../tests/targets.cmake)
+
 - **SDL3 package missing or too old:** install SDL3 3.4+ development files and set its CMake prefix. Check the version selected in CMake's configure output.
 - **`BC_DATA_DIR` missing or incomplete:** select a prepared pack containing all files listed in [DATA.md](DATA.md), outside the source repository.
 - **Runtime data missing:** the path passed with `--data` must refer to the same pack used at build time, including its `assets/` directory and animation pixels.

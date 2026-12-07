@@ -200,65 +200,67 @@ void Application::checkModem() {
     checkModemWhiteQuit();
     checkModemBlackAndLocalQuit();
     if (modemCheckStage >= ModemCheckStage::remotePromotion)
-        alertId = 0;
+        ui.alertId = 0;
 }
 
 void Application::checkModemLocalMove() {
     if (!modem.busy() && modemCheckStage == ModemCheckStage::localMove) {
-        session.click(52);
-        session.click(36);
-        require(session.past.size() == 1, "Modem local move");
+        gameState.session.click(52);
+        gameState.session.click(36);
+        require(gameState.session.past.size() == 1, "Modem local move");
         modemCheckStage = ModemCheckStage::remoteMove;
     }
 }
 
 void Application::checkModemRemoteMove() {
-    if (modemCheckStage == ModemCheckStage::remoteMove && session.past.size() == 2 &&
+    if (modemCheckStage == ModemCheckStage::remoteMove && gameState.session.past.size() == 2 &&
         !modem.busy()) {
-        require(session.game.position.board[0x44].piece == 6 &&
-                    session.game.position.board[0x34].piece == 6,
+        require(gameState.session.game.position.board[0x44].piece == 6 &&
+                    gameState.session.game.position.board[0x34].piece == 6,
                 "Modem remote move");
         saveGame::BCSaveFile candidate{};
         recoveredCore::Position restored{};
         saveGame::BCSaveSettings restoredSettings{};
-        require(saveGame::encode(&candidate, &session.game.position, &settings) &&
-                    saveGame::decode(&restored, &restoredSettings, candidate.bytes,
-                                     sizeof candidate.bytes) &&
-                    restoredSettings.blackPlayer == 2,
-                "Modem save control");
+        require(
+            saveGame::encode(&candidate, &gameState.session.game.position, &gameState.settings) &&
+                saveGame::decode(&restored, &restoredSettings, candidate.bytes,
+                                 sizeof candidate.bytes) &&
+                restoredSettings.blackPlayer == 2,
+            "Modem save control");
         modemCheckStage = ModemCheckStage::remotePromotion;
     }
 }
 
 void Application::checkModemPromotion() {
     if (modemCheckStage == ModemCheckStage::remotePromotion &&
-        session.game.position.board[0].piece == 3 && session.game.position.board[0].side == 1 &&
-        session.past.size() == 1) {
-        require(remotePromotion.empty() && !remotePromotionPiece, "Remote promotion consumed");
-        settings.whitePlayer = 2;
-        waitingForRemoteEnd = true;
-        session.endingAnnounced = true;
+        gameState.session.game.position.board[0].piece == 3 &&
+        gameState.session.game.position.board[0].side == 1 && gameState.session.past.size() == 1) {
+        require(gameState.remotePromotion.empty() && !gameState.remotePromotionPiece,
+                "Remote promotion consumed");
+        gameState.settings.whitePlayer = 2;
+        gameState.waitingForRemoteEnd = true;
+        gameState.session.endingAnnounced = true;
         modemCheckStage = ModemCheckStage::whiteQuit;
     }
 }
 
 void Application::checkModemWhiteQuit() {
-    if (modemCheckStage == ModemCheckStage::whiteQuit && settings.whitePlayer == 0) {
-        require(settings.blackPlayer == 2, "Remote quit clears white first");
+    if (modemCheckStage == ModemCheckStage::whiteQuit && gameState.settings.whitePlayer == 0) {
+        require(gameState.settings.blackPlayer == 2, "Remote quit clears white first");
         modemCheckStage = ModemCheckStage::blackQuit;
         std::cout << "Remote quit white-first passed\n" << std::flush;
     }
 }
 
 void Application::checkModemBlackAndLocalQuit() {
-    if (modemCheckStage == ModemCheckStage::blackQuit && settings.blackPlayer == 0) {
-        require(!waitingForRemoteEnd && session.past.empty() &&
-                    session.game.position.board[0x14].piece == 6,
+    if (modemCheckStage == ModemCheckStage::blackQuit && gameState.settings.blackPlayer == 0) {
+        require(!gameState.waitingForRemoteEnd && gameState.session.past.empty() &&
+                    gameState.session.game.position.board[0x14].piece == 6,
                 "Quit exits terminal wait");
-        settings.blackPlayer = 2;
-        alertId = 0;
+        gameState.settings.blackPlayer = 2;
+        ui.alertId = 0;
         animation.cancel();
-        session.pending.reset();
+        gameState.session.pending.reset();
         if (options.modemQuitWindow) {
             SDL_Event quitEvent{};
             quitEvent.type = SDL_EVENT_QUIT;
@@ -303,57 +305,57 @@ void Application::checkSmoke() {
 }
 
 void Application::checkCustomCursors() {
-    auto savedSession = session;
-    float savedX = mouseX, savedY = mouseY;
-    session = GameSession();
-    mouseX = mouseY = 100;
+    auto savedSession = gameState.session;
+    float savedX = ui.mouseX, savedY = ui.mouseY;
+    gameState.session = GameSession();
+    ui.mouseX = ui.mouseY = 100;
     render();
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
 
-    session.pending = game::BCMove{};
+    gameState.session.pending = game::BCMove{};
     render();
     SDL_Cursor *movingCursor = SDL_GetCursor();
     assert(movingCursor == blockedCursor.get());
     assert(movingCursor != SDL_GetDefaultCursor());
 
-    session.pending.reset();
-    session.game.position = {};
-    session.game.position.opponent = 1;
-    recoveredCore::insertPiece(&session.game.position, 1, 0, 4);
-    recoveredCore::insertPiece(&session.game.position, 1, 1, 0x77);
-    recoveredCore::insertPiece(&session.game.position, 3, 1, 0x64);
-    recoveredCore::calculatePieceLists(&session.game.position);
-    assert(game::inCheck(&session.game));
+    gameState.session.pending.reset();
+    gameState.session.game.position = {};
+    gameState.session.game.position.opponent = 1;
+    recoveredCore::insertPiece(&gameState.session.game.position, 1, 0, 4);
+    recoveredCore::insertPiece(&gameState.session.game.position, 1, 1, 0x77);
+    recoveredCore::insertPiece(&gameState.session.game.position, 3, 1, 0x64);
+    recoveredCore::calculatePieceLists(&gameState.session.game.position);
+    assert(game::inCheck(&gameState.session.game));
     render();
     SDL_Cursor *checkedCursor = SDL_GetCursor();
     assert(checkedCursor == this->checkedCursor.get());
     assert(checkedCursor != SDL_GetDefaultCursor());
     assert(checkedCursor != movingCursor);
-    session.pending = game::BCMove{};
+    gameState.session.pending = game::BCMove{};
     render();
     assert(SDL_GetCursor() == movingCursor);
 
-    session.pending.reset();
-    assert(game::inCheck(&session.game));
-    computer.start(session.game, session.past, false, 0, 1, true);
+    gameState.session.pending.reset();
+    assert(game::inCheck(&gameState.session.game));
+    computer.start(gameState.session.game, gameState.session.past, false, 0, 1, true);
     render();
     assert(SDL_GetCursor() == thinkingCursor.get());
     assert(SDL_GetCursor() != SDL_GetDefaultCursor());
     assert(SDL_GetCursor() != movingCursor);
     assert(SDL_GetCursor() != checkedCursor);
 
-    menu = 0;
+    ui.menu = 0;
     render();
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
-    menu = -1;
-    alertId = 402;
+    ui.menu = -1;
+    ui.alertId = 402;
     render();
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
-    alertId = 0;
-    mouseY = 0;
+    ui.alertId = 0;
+    ui.mouseY = 0;
     render();
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
-    mouseY = 100;
+    ui.mouseY = 100;
     SDL_Event leave{};
     leave.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
     handleEvent(leave);
@@ -361,9 +363,9 @@ void Application::checkCustomCursors() {
     assert(SDL_GetCursor() == SDL_GetDefaultCursor());
 
     computer.cancel();
-    session = savedSession;
-    mouseX = savedX;
-    mouseY = savedY;
+    gameState.session = savedSession;
+    ui.mouseX = savedX;
+    ui.mouseY = savedY;
     render();
 }
 
@@ -371,10 +373,10 @@ void Application::checkBoardInteraction() {
     // Exercise the actual click path in both projections.
     for (bool mode : {false, true}) {
         animation.cancel();
-        flat = mode;
-        session = GameSession();
-        const int *xs = flat ? flat_hit_x : perspective_hit_x;
-        const int *ys = flat ? flat_hit_y : perspective_hit_y;
+        ui.flat = mode;
+        gameState.session = GameSession();
+        const int *xs = ui.flat ? flat_hit_x : perspective_hit_x;
+        const int *ys = ui.flat ? flat_hit_y : perspective_hit_y;
         for (int d : {52, 36}) {
             int row = d / 8, col = d % 8;
             handlePointerPress((xs[row * 9 + col] + xs[row * 9 + col + 1]) / 2,
@@ -382,13 +384,14 @@ void Application::checkBoardInteraction() {
         }
         syncAnimation();
         animation.finishImmediately();
-        if (session.game.position.board[0x34].piece != 6 || session.game.position.side != 1)
+        if (gameState.session.game.position.board[0x34].piece != 6 ||
+            gameState.session.game.position.side != 1)
             throw std::runtime_error("Click-path e4 failed");
         performMenuAction(1, 1);
-        if (session.game.position.board[0x14].piece != 6)
+        if (gameState.session.game.position.board[0x14].piece != 6)
             throw std::runtime_error("Take Back failed");
         performMenuAction(1, 2);
-        if (session.game.position.board[0x34].piece != 6)
+        if (gameState.session.game.position.board[0x34].piece != 6)
             throw std::runtime_error("Replay failed");
     }
 }
@@ -402,110 +405,113 @@ void Application::checkPgnImportAndGifExport(const fs::path &directory) {
     writeText(directory / "mate.pgn",
               "[White \"Smoke\"]\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0\n");
     receiveFileResult({FileOperation::importPgn, (directory / "mate.pgn").string(), {}});
-    if (alertId || session.past.size() != 7 || !session.endingAnnounced ||
-        session.game.position.board[0x65].piece != 2 || session.computerRequested)
+    if (ui.alertId || gameState.session.past.size() != 7 || !gameState.session.endingAnnounced ||
+        gameState.session.game.position.board[0x65].piece != 2 ||
+        gameState.session.computerRequested)
         throw std::runtime_error("PGN import did not load the game");
     finishTurn();
-    if (alertId)
+    if (ui.alertId)
         throw std::runtime_error("Imported finished game raised an ending alert");
 
     // Record the 3D view through the original animations, including capture and mate.
     fs::path gifPath = directory / "mate.gif";
     writeText(gifPath, "old GIF");
-    bool savedFlat = flat, savedFast = animation.fast;
-    flat = false;
-    animation.begin(session.past.back().position,
-                    session.game.history[session.game.historyCount - 1], flat);
+    bool savedFlat = ui.flat, savedFast = animation.fast;
+    ui.flat = false;
+    animation.begin(gameState.session.past.back().position,
+                    gameState.session.game.history[gameState.session.game.historyCount - 1],
+                    ui.flat);
     animation.finishImmediately();
     SDL_Texture *previousTarget = SDL_GetRenderTarget(rendererPtr);
-    game::BCGame before = session.past[1];
-    session.past[1] = session.past.front();
-    if (exportGifFile(gifPath) || !alertId || std::ifstream(gifPath).peek() != 'o')
+    game::BCGame before = gameState.session.past[1];
+    gameState.session.past[1] = gameState.session.past.front();
+    if (exportGifFile(gifPath) || !ui.alertId || std::ifstream(gifPath).peek() != 'o')
         throw std::runtime_error("Failed GIF export overwrote the destination");
     dismissAlert(1);
-    session.past[1] = before;
-    if (exportGifFile(directory / "mate") < 40 || alertId)
+    gameState.session.past[1] = before;
+    if (exportGifFile(directory / "mate") < 40 || ui.alertId)
         throw std::runtime_error("GIF export failed");
     std::ifstream gif(gifPath, std::ios::binary);
     char header[6]{};
     gif.read(header, 6);
     if (std::string(header, 6) != "GIF89a")
         throw std::runtime_error("GIF export wrote too little");
-    if (!animation.displays(session.game.position, flat) || animation.busy() ||
+    if (!animation.displays(gameState.session.game.position, ui.flat) || animation.busy() ||
         animation.fast != savedFast || SDL_GetRenderTarget(rendererPtr) != previousTarget ||
-        session.past.size() != 7)
+        gameState.session.past.size() != 7)
         throw std::runtime_error("GIF export changed live state");
-    flat = savedFlat;
+    ui.flat = savedFlat;
 
     // The imported moves are ordinary history: Take Back reopens the game.
     performMenuAction(1, 1);
-    if (session.past.size() != 6 || session.endingAnnounced)
+    if (gameState.session.past.size() != 6 || gameState.session.endingAnnounced)
         throw std::runtime_error("Take Back after PGN import failed");
     performMenuAction(1, 2);
     finishTurn();
-    if (alertId || animation.busy() || session.past.size() != 7 || !session.endingAnnounced)
+    if (ui.alertId || animation.busy() || gameState.session.past.size() != 7 ||
+        !gameState.session.endingAnnounced)
         throw std::runtime_error("Replay did not restore the imported ending");
 
     // A bad file reports the move and leaves the current game alone.
     writeText(directory / "bad.pgn", "1. e4 e5 2. Ke3 *\n");
     receiveFileResult({FileOperation::importPgn, (directory / "bad.pgn").string(), {}});
-    if (!alertId || message != "Unable to import PGN. Illegal move: 2. Ke3" ||
-        session.past.size() != 7)
+    if (!ui.alertId || ui.message != "Unable to import PGN. Illegal move: 2. Ke3" ||
+        gameState.session.past.size() != 7)
         throw std::runtime_error("Invalid PGN was not rejected");
     dismissAlert(1);
 }
 
 void Application::preparePromotionPosition() {
-    session.game = {};
-    session.game.position.opponent = 1;
-    recoveredCore::insertPiece(&session.game.position, 1, 0, 4);
-    recoveredCore::insertPiece(&session.game.position, 1, 1, 0x74);
-    recoveredCore::insertPiece(&session.game.position, 6, 0, 0x60);
-    recoveredCore::calculatePieceLists(&session.game.position);
+    gameState.session.game = {};
+    gameState.session.game.position.opponent = 1;
+    recoveredCore::insertPiece(&gameState.session.game.position, 1, 0, 4);
+    recoveredCore::insertPiece(&gameState.session.game.position, 1, 1, 0x74);
+    recoveredCore::insertPiece(&gameState.session.game.position, 6, 0, 0x60);
+    recoveredCore::calculatePieceLists(&gameState.session.game.position);
 }
 
 void Application::checkPromotionSelection() {
-    session = GameSession();
+    gameState.session = GameSession();
     preparePromotionPosition();
-    session.click(presentation::engineToDisplay(0x60));
-    session.click(presentation::engineToDisplay(0x70));
-    if (session.promotion.size() != 4)
+    gameState.session.click(presentation::engineToDisplay(0x60));
+    gameState.session.click(presentation::engineToDisplay(0x70));
+    if (gameState.session.promotion.size() != 4)
         throw std::runtime_error("Promotion chooser failed");
     syncAnimation();
     animation.finishImmediately();
     handlePointerPress(200, 150);
-    if (session.game.position.board[0x70].piece != 2)
+    if (gameState.session.game.position.board[0x70].piece != 2)
         throw std::runtime_error("Promotion selection failed");
     syncAnimation();
     animation.finishImmediately();
-    session = GameSession();
+    gameState.session = GameSession();
 }
 
 void Application::checkMenuTracking() {
     // Native MenuSelect adapter regression (original call 0x103f6): use event handlers.
-    handlePointerPress(menuX[0], 6);
-    assert(menu == 0 && !alertId);
-    trackMenu(menuX[2], 6);
-    assert(menu == 2 && menuItem == -1);
+    handlePointerPress(ui.menuX[0], 6);
+    assert(ui.menu == 0 && !ui.alertId);
+    trackMenu(ui.menuX[2], 6);
+    assert(ui.menu == 2 && ui.menuItem == -1);
     bool soundBefore = animation.soundEnabled;
-    trackMenu(menuX[2] + 20, 26);
-    assert(menuItem == 0 && animation.soundEnabled == soundBefore);
-    handlePointerRelease(menuX[2] + 20, 26);
-    assert(menu == -1 && animation.soundEnabled != soundBefore);
+    trackMenu(ui.menuX[2] + 20, 26);
+    assert(ui.menuItem == 0 && animation.soundEnabled == soundBefore);
+    handlePointerRelease(ui.menuX[2] + 20, 26);
+    assert(ui.menu == -1 && animation.soundEnabled != soundBefore);
     animation.soundEnabled = soundBefore;
     double speedBefore = animation.speed;
     constexpr double speeds[] = {1.0, 1.25, 1.5, 1.75, 2.0};
     for (int choice = 0; choice < 5; ++choice) {
-        handlePointerPress(menuX[2], 6);
+        handlePointerPress(ui.menuX[2], 6);
         double before = animation.speed;
-        trackMenu(menuX[2] + 20, 26 + 9 * 18);
-        assert(menuItem == 9 && animation.speed == before);
+        trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
+        assert(ui.menuItem == 9 && animation.speed == before);
         // Keep the parent open on release, then click in the popup to its right.
-        handlePointerRelease(menuX[2] + 20, 26 + 9 * 18);
-        assert(menu == 2 && menuItem == 9 && animation.speed == before);
-        int x = menuX[2] + 270, y = 26 + (9 + choice) * 18;
+        handlePointerRelease(ui.menuX[2] + 20, 26 + 9 * 18);
+        assert(ui.menu == 2 && ui.menuItem == 9 && animation.speed == before);
+        int x = ui.menuX[2] + 270, y = 26 + (9 + choice) * 18;
         trackMenu(x, y);
-        assert(menu == 2 && menuItem == 9 && animation.speed == before);
+        assert(ui.menu == 2 && ui.menuItem == 9 && animation.speed == before);
         render();
         if (choice == 2 && !options.screenshotPath.empty()) {
             Surface image(SDL_RenderReadPixels(rendererPtr, nullptr), SDL_DestroySurface);
@@ -516,91 +522,91 @@ void Application::checkMenuTracking() {
         }
         handlePointerPress(x, y);
         handlePointerRelease(x, y);
-        assert(menu == -1 && animation.speed == speeds[choice]);
+        assert(ui.menu == -1 && animation.speed == speeds[choice]);
     }
     // Hover across both popups while held; leaving the popup must cancel selection.
-    handlePointerPress(menuX[2], 6);
-    trackMenu(menuX[2] + 20, 26 + 9 * 18);
-    trackMenu(menuX[2] + 270, 26 + 11 * 18);
-    handlePointerRelease(menuX[2] + 270, 26 + 11 * 18);
-    assert(menu == -1 && animation.speed == 1.5);
-    handlePointerPress(menuX[2], 6);
-    trackMenu(menuX[2] + 20, 26 + 9 * 18);
-    trackMenu(menuX[2] + 270, 26 + 13 * 18);
+    handlePointerPress(ui.menuX[2], 6);
+    trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
+    trackMenu(ui.menuX[2] + 270, 26 + 11 * 18);
+    handlePointerRelease(ui.menuX[2] + 270, 26 + 11 * 18);
+    assert(ui.menu == -1 && animation.speed == 1.5);
+    handlePointerPress(ui.menuX[2], 6);
+    trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
+    trackMenu(ui.menuX[2] + 270, 26 + 13 * 18);
     handlePointerRelease(500, 300);
-    assert(menu == -1 && animation.speed == 1.5);
-    handlePointerPress(menuX[2], 6);
-    trackMenu(menuX[2] + 20, 26 + 9 * 18);
-    trackMenu(menuX[0], 6);
-    handlePointerRelease(menuX[0], 6); // Dragging back onto a title leaves that menu open.
-    assert(menu == 0 && menuItem == -1 && animation.speed == 1.5);
-    handlePointerPress(menuX[0], 6);
-    handlePointerRelease(menuX[0], 6);
-    assert(menu == -1 && animation.speed == 1.5);
-    handlePointerPress(menuX[2], 6);
-    trackMenu(menuX[2] + 20, 26 + 9 * 18);
+    assert(ui.menu == -1 && animation.speed == 1.5);
+    handlePointerPress(ui.menuX[2], 6);
+    trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
+    trackMenu(ui.menuX[0], 6);
+    handlePointerRelease(ui.menuX[0], 6); // Dragging back onto a title leaves that menu open.
+    assert(ui.menu == 0 && ui.menuItem == -1 && animation.speed == 1.5);
+    handlePointerPress(ui.menuX[0], 6);
+    handlePointerRelease(ui.menuX[0], 6);
+    assert(ui.menu == -1 && animation.speed == 1.5);
+    handlePointerPress(ui.menuX[2], 6);
+    trackMenu(ui.menuX[2] + 20, 26 + 9 * 18);
     SDL_Event escape{};
     escape.type = SDL_EVENT_KEY_DOWN;
     escape.key.key = SDLK_ESCAPE;
     handleEvent(escape);
-    assert(menu == -1 && menuItem == -1 && speedMenuItem == -1 && animation.speed == 1.5);
+    assert(ui.menu == -1 && ui.menuItem == -1 && ui.speedMenuItem == -1 && animation.speed == 1.5);
     animation.speed = speedBefore;
-    handlePointerPress(menuX[1], 6);
-    trackMenu(menuX[1] + 20, 26 + 18); // Undo unavailable with empty history.
-    assert(menuItem == -1 && session.past.empty());
-    handlePointerRelease(menuX[1] + 20, 26 + 18);
-    assert(menu == -1 && session.past.empty() && !alertId);
-    handlePointerPress(menuX[0], 6);
+    handlePointerPress(ui.menuX[1], 6);
+    trackMenu(ui.menuX[1] + 20, 26 + 18); // Undo unavailable with empty history.
+    assert(ui.menuItem == -1 && gameState.session.past.empty());
+    handlePointerRelease(ui.menuX[1] + 20, 26 + 18);
+    assert(ui.menu == -1 && gameState.session.past.empty() && !ui.alertId);
+    handlePointerPress(ui.menuX[0], 6);
     trackMenu(500, 300);
     handlePointerRelease(500, 300);
-    assert(menu == -1 && !alertId);
+    assert(ui.menu == -1 && !ui.alertId);
     // Click-to-open: releasing the heading keeps the menu open for a second click.
-    handlePointerPress(menuX[0], 6);
-    handlePointerRelease(menuX[0], 6);
-    assert(menu == 0 && menuItem == -1 && !alertId);
-    trackMenu(menuX[0] + 20, 26); // Hover without the button highlights rows.
-    assert(menu == 0 && menuItem == 0);
-    trackMenu(menuX[2], 6); // Moving over another title switches menus.
-    assert(menu == 2 && menuItem == -1);
+    handlePointerPress(ui.menuX[0], 6);
+    handlePointerRelease(ui.menuX[0], 6);
+    assert(ui.menu == 0 && ui.menuItem == -1 && !ui.alertId);
+    trackMenu(ui.menuX[0] + 20, 26); // Hover without the button highlights rows.
+    assert(ui.menu == 0 && ui.menuItem == 0);
+    trackMenu(ui.menuX[2], 6); // Moving over another title switches menus.
+    assert(ui.menu == 2 && ui.menuItem == -1);
     soundBefore = animation.soundEnabled;
-    handlePointerPress(menuX[2] + 20, 26);
-    assert(menu == 2 && animation.soundEnabled == soundBefore);
-    handlePointerRelease(menuX[2] + 20, 26);
-    assert(menu == -1 && animation.soundEnabled != soundBefore);
+    handlePointerPress(ui.menuX[2] + 20, 26);
+    assert(ui.menu == 2 && animation.soundEnabled == soundBefore);
+    handlePointerRelease(ui.menuX[2] + 20, 26);
+    assert(ui.menu == -1 && animation.soundEnabled != soundBefore);
     animation.soundEnabled = soundBefore;
     // Clicking the open title again closes it.
-    handlePointerPress(menuX[0], 6);
-    handlePointerRelease(menuX[0], 6);
-    handlePointerPress(menuX[0], 6);
-    handlePointerRelease(menuX[0], 6);
-    assert(menu == -1 && !alertId);
+    handlePointerPress(ui.menuX[0], 6);
+    handlePointerRelease(ui.menuX[0], 6);
+    handlePointerPress(ui.menuX[0], 6);
+    handlePointerRelease(ui.menuX[0], 6);
+    assert(ui.menu == -1 && !ui.alertId);
     // A press outside dismisses the menu, even if the pointer returns before release.
-    int selectedBefore = session.selected;
-    handlePointerPress(menuX[0], 6);
-    handlePointerRelease(menuX[0], 6);
+    int selectedBefore = gameState.session.selected;
+    handlePointerPress(ui.menuX[0], 6);
+    handlePointerRelease(ui.menuX[0], 6);
     handlePointerPress(500, 300);
-    trackMenu(menuX[0] + 20, 26);
-    handlePointerRelease(menuX[0] + 20, 26);
-    assert(menu == -1 && session.selected == selectedBefore && !alertId);
-    handlePointerPress(menuX[0], 6);
-    handlePointerRelease(menuX[0], 6);
+    trackMenu(ui.menuX[0] + 20, 26);
+    handlePointerRelease(ui.menuX[0] + 20, 26);
+    assert(ui.menu == -1 && gameState.session.selected == selectedBefore && !ui.alertId);
+    handlePointerPress(ui.menuX[0], 6);
+    handlePointerRelease(ui.menuX[0], 6);
     SDL_Event focusLost{};
     focusLost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
     handleEvent(focusLost);
-    handlePointerRelease(menuX[0] + 20, 26);
-    assert(menu == -1 && !menuSticky && !alertId);
+    handlePointerRelease(ui.menuX[0] + 20, 26);
+    assert(ui.menu == -1 && !ui.menuSticky && !ui.alertId);
     // Click Settings, click Animation Speed, click a speed.
     speedBefore = animation.speed;
-    handlePointerPress(menuX[2], 6);
-    handlePointerRelease(menuX[2], 6);
+    handlePointerPress(ui.menuX[2], 6);
+    handlePointerRelease(ui.menuX[2], 6);
     const int speedRow = 26 + kAnimationSpeedItem * 18;
-    handlePointerPress(menuX[2] + 20, speedRow);
-    handlePointerRelease(menuX[2] + 20, speedRow);
-    assert(menu == 2 && menuItem == kAnimationSpeedItem);
+    handlePointerPress(ui.menuX[2] + 20, speedRow);
+    handlePointerRelease(ui.menuX[2] + 20, speedRow);
+    assert(ui.menu == 2 && ui.menuItem == kAnimationSpeedItem);
     const int doubleSpeedRow = speedRow + 4 * 18;
-    handlePointerPress(menuX[2] + 270, doubleSpeedRow);
-    handlePointerRelease(menuX[2] + 270, doubleSpeedRow);
-    assert(menu == -1 && animation.speed == 2.0);
+    handlePointerPress(ui.menuX[2] + 270, doubleSpeedRow);
+    handlePointerRelease(ui.menuX[2] + 270, doubleSpeedRow);
+    assert(ui.menu == -1 && animation.speed == 2.0);
     animation.speed = speedBefore;
 }
 
@@ -628,95 +634,98 @@ void Application::checkGameDialogs() {
 }
 
 void Application::checkSavedGameDialogs(const fs::path &temporary) {
-    session.click(52);
-    session.click(36);
+    gameState.session.click(52);
+    gameState.session.click(36);
     syncAnimation();
     animation.finishImmediately();
     receiveFileResult({FileOperation::save, (temporary / "game").string(), {}});
-    assert(!alertId && fs::file_size(currentFile) == 78);
-    auto path = currentFile;
+    assert(!ui.alertId && fs::file_size(gameState.currentFile) == 78);
+    auto path = gameState.currentFile;
     checkNewGameConfirmation();
     receiveFileResult({FileOperation::open, path.string(), {}});
-    assert(!alertId && session.game.position.board[0x34].piece == 6 && session.past.empty());
-    auto before = session.game.position;
+    assert(!ui.alertId && gameState.session.game.position.board[0x34].piece == 6 &&
+           gameState.session.past.empty());
+    auto before = gameState.session.game.position;
     receiveFileResult({FileOperation::open, (temporary / "missing").string(), {}});
-    assert(alertId == 406 && session.game.position.board[0x34].piece == before.board[0x34].piece);
+    assert(ui.alertId == 406 &&
+           gameState.session.game.position.board[0x34].piece == before.board[0x34].piece);
     dismissAlert(1);
 }
 
 void Application::checkNewGameConfirmation() {
     performMenuAction(0, 0);
-    assert(alertId == 402);
+    assert(ui.alertId == 402);
     // Native regression for ModalDialog/TrackControl: Down must not commit.
     handlePointerPress(158, 174);
-    assert(alertId == 402 && session.game.position.board[0x34].piece == 6);
+    assert(ui.alertId == 402 && gameState.session.game.position.board[0x34].piece == 6);
     handlePointerRelease(0, 0); // Releasing outside cancels the press, not the dialog.
-    assert(alertId == 402 && session.game.position.board[0x34].piece == 6);
+    assert(ui.alertId == 402 && gameState.session.game.position.board[0x34].piece == 6);
     handlePointerPress(158, 174);
     handlePointerRelease(311, 174); // Dragging OK onto Cancel cannot activate Cancel.
-    assert(alertId == 402 && session.game.position.board[0x34].piece == 6);
+    assert(ui.alertId == 402 && gameState.session.game.position.board[0x34].piece == 6);
     handlePointerPress(311, 174);
     trackMenu(0, 0);
     handlePointerRelease(311, 174); // Leave and re-enter the captured button.
-    assert(!alertId && session.game.position.board[0x34].piece == 6);
+    assert(!ui.alertId && gameState.session.game.position.board[0x34].piece == 6);
     performMenuAction(0, 0);
     dismissAlert(2);
-    assert(session.game.position.board[0x34].piece == 6);
+    assert(gameState.session.game.position.board[0x34].piece == 6);
     performMenuAction(0, 0);
     dismissAlert(1);
-    assert(session.game.position.board[0x14].piece == 6);
+    assert(gameState.session.game.position.board[0x14].piece == 6);
 }
 
 void Application::checkBoardSetup() {
     performMenuAction(0, 4);
-    assert(editing && flat);
+    assert(ui.editing && ui.flat);
     performMenuAction(5, 0);
-    assert(alertId == 402);
+    assert(ui.alertId == 402);
     dismissAlert(1);
     performMenuAction(5, 2);
-    assert(editing && alertId == 406);
+    assert(ui.editing && ui.alertId == 406);
     dismissAlert(1);
     performMenuAction(5, 1);
     performMenuAction(5, 2);
-    assert(!editing && !alertId && session.game.position.board[0x34].piece == 6);
+    assert(!ui.editing && !ui.alertId && gameState.session.game.position.board[0x34].piece == 6);
 }
 
 void Application::checkCheckmateReset() {
     resetGame();
     for (auto pair : std::initializer_list<std::pair<int, int>>{
              {0x15, 0x25}, {0x64, 0x44}, {0x16, 0x36}, {0x73, 0x37}}) {
-        session.click(presentation::engineToDisplay(pair.first));
-        session.click(presentation::engineToDisplay(pair.second));
+        gameState.session.click(presentation::engineToDisplay(pair.first));
+        gameState.session.click(presentation::engineToDisplay(pair.second));
         syncAnimation();
         animation.finishImmediately();
     }
     finishTurn();
-    assert(session.mateAnimationDone);
+    assert(gameState.session.mateAnimationDone);
     animation.finishImmediately();
     finishTurn();
-    assert(alertId == 406 && message == "Check and mate.");
+    assert(ui.alertId == 406 && ui.message == "Check and mate.");
     dismissAlert(1);
-    assert(!session.mateAnimationDone && !session.endingAnnounced && session.past.empty() &&
-           session.game.position.board[0x14].piece == 6);
+    assert(!gameState.session.mateAnimationDone && !gameState.session.endingAnnounced &&
+           gameState.session.past.empty() &&
+           gameState.session.game.position.board[0x14].piece == 6);
 }
 
 void Application::checkStalemateReset() {
     resetGame();
-    session.game = {};
-    session.game.position.side = 1;
-    session.game.position.opponent = 0;
-    recoveredCore::insertPiece(&session.game.position, 1, 1, 0x70);
-    recoveredCore::insertPiece(&session.game.position, 1, 0, 0x52);
-    recoveredCore::insertPiece(&session.game.position, 2, 0, 0x51);
-    recoveredCore::calculatePieceLists(&session.game.position);
+    gameState.session.game = {};
+    gameState.session.game.position.side = 1;
+    gameState.session.game.position.opponent = 0;
+    recoveredCore::insertPiece(&gameState.session.game.position, 1, 1, 0x70);
+    recoveredCore::insertPiece(&gameState.session.game.position, 1, 0, 0x52);
+    recoveredCore::insertPiece(&gameState.session.game.position, 2, 0, 0x51);
+    recoveredCore::calculatePieceLists(&gameState.session.game.position);
     finishTurn();
-    assert(alertId == 406 && message == "Stalemate. How boring!");
+    assert(ui.alertId == 406 && ui.message == "Stalemate. How boring!");
     dismissAlert(1);
 }
 
 void Application::queueFocusLossEvents() {
     performMenuAction(5, 0);
-    assert(alertId == 402);
+    assert(ui.alertId == 402);
     // Native integration: send real queued SDL events through the main dispatcher.
     SDL_Event down{};
     down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -734,11 +743,11 @@ void Application::queueFocusLossEvents() {
 }
 
 void Application::checkFocusLossAndQueueAboutEvents() {
-    assert(alertId == 402); // Focus loss must cancel the queued OK press.
+    assert(ui.alertId == 402); // Focus loss must cancel the queued OK press.
     dismissAlert(2);
     performMenuAction(5, 2);
     performMenuAction(4, 0);
-    assert(alertId == 400);
+    assert(ui.alertId == 400);
     const auto &about = *findResourceDialog(400, ResourceDialogKind::alert);
     const auto &button = original_dialog_items[about.first];
     assert(button.type == 4);
@@ -754,38 +763,40 @@ void Application::checkFocusLossAndQueueAboutEvents() {
 }
 
 void Application::checkAboutAndPromotionWalk() {
-    assert(!alertId); // The queued mouse release must close About.
+    assert(!ui.alertId); // The queued mouse release must close About.
     resetGame();
-    flat = false;
+    ui.flat = false;
     preparePromotionPosition();
-    session.click(presentation::engineToDisplay(0x60));
-    session.click(presentation::engineToDisplay(0x70));
+    gameState.session.click(presentation::engineToDisplay(0x60));
+    gameState.session.click(presentation::engineToDisplay(0x70));
     syncAnimation();
     animation.finishImmediately();
-    assert(session.promotionWalk && session.game.position.board[0x60].piece == 6 &&
+    assert(gameState.session.promotionWalk &&
+           gameState.session.game.position.board[0x60].piece == 6 &&
            animation.scene.board[presentation::engineToDisplay(0x70)]);
 }
 
 void Application::checkThinkingTime() {
     animation.cancel();
-    session = GameSession();
+    gameState.session = GameSession();
     for (int level = 0; level <= 9; ++level) {
         performMenuAction(3, level);
-        assert(settings.level == level);
+        assert(gameState.settings.level == level);
     }
     performMenuAction(3, 10);
-    assert(textDialog.open && textDialog.text == "21");
-    textDialog.replace("10001");
-    int32_t secondsBeforeClick = thinkingTime.seconds;
+    assert(ui.textDialog.open && ui.textDialog.text == "21");
+    ui.textDialog.replace("10001");
+    int32_t secondsBeforeClick = gameState.thinkingTime.seconds;
     handlePointerPress(200, 168); // DLOG403 item1, independently read from the original DITL.
-    assert(textDialog.open && thinkingTime.seconds == secondsBeforeClick);
+    assert(ui.textDialog.open && gameState.thinkingTime.seconds == secondsBeforeClick);
     handlePointerRelease(200, 168);
-    assert(!textDialog.open && thinkingTime.seconds == 600000 && settings.level == 10);
+    assert(!ui.textDialog.open && gameState.thinkingTime.seconds == 600000 &&
+           gameState.settings.level == 10);
     performMenuAction(3, 10);
     handleTextKey(SDLK_BACKSPACE, SDL_KMOD_NONE);
-    textDialog.replace("0");
+    ui.textDialog.replace("0");
     handleTextKey(SDLK_RETURN, SDL_KMOD_NONE);
-    assert(thinkingTime.seconds == 60);
+    assert(gameState.thinkingTime.seconds == 60);
     auto temporary =
         fs::temp_directory_path() / ("battlechess-time-" + std::to_string(SDL_GetTicksNS()));
     saveGame(temporary);
@@ -793,14 +804,14 @@ void Application::checkThinkingTime() {
     receiveFileResult({FileOperation::open, temporary.string(), {}});
     std::error_code error;
     fs::remove(temporary, error);
-    currentFile.clear();
-    assert(textDialog.open && settings.level == 10 && textDialog.text == "1");
-    textDialog.replace("12");
+    gameState.currentFile.clear();
+    assert(ui.textDialog.open && gameState.settings.level == 10 && ui.textDialog.text == "1");
+    ui.textDialog.replace("12");
     handleTextKey(SDLK_HOME, SDL_KMOD_NONE);
     handleTextKey(SDLK_DELETE, SDL_KMOD_NONE);
-    assert(textDialog.text == "2");
+    assert(ui.textDialog.text == "2");
     handleTextKey(SDLK_RETURN, SDL_KMOD_NONE);
-    assert(thinkingTime.seconds == 120);
+    assert(gameState.thinkingTime.seconds == 120);
     performMenuAction(3, 10);
 }
 
@@ -825,8 +836,9 @@ void Application::checkLoadedPlayerModes() {
     receiveFileResult({FileOperation::open, humanSave.string(), {}});
     std::error_code humanSaveError;
     fs::remove(humanSave, humanSaveError);
-    currentFile.clear();
-    assert(settings.whitePlayer == 0 && session.computerRequested && !session.bookEligible);
+    gameState.currentFile.clear();
+    assert(gameState.settings.whitePlayer == 0 && gameState.session.computerRequested &&
+           !gameState.session.bookEligible);
     performMenuAction(2, 3);
     auto computerSave =
         fs::temp_directory_path() / ("battlechess-computer-" + std::to_string(SDL_GetTicksNS()));
@@ -835,32 +847,33 @@ void Application::checkLoadedPlayerModes() {
     receiveFileResult({FileOperation::open, computerSave.string(), {}});
     std::error_code computerSaveError;
     fs::remove(computerSave, computerSaveError);
-    currentFile.clear();
-    assert(settings.whitePlayer == 1 && !session.computerRequested && !session.bookEligible);
+    gameState.currentFile.clear();
+    assert(gameState.settings.whitePlayer == 1 && !gameState.session.computerRequested &&
+           !gameState.session.bookEligible);
 }
 
 void Application::checkForcedComputerMove() {
     performMenuAction(1, 0);
-    assert(settings.whitePlayer == 1 && session.computerRequested);
+    assert(gameState.settings.whitePlayer == 1 && gameState.session.computerRequested);
     updateComputer();
     waitForComputerResult();
-    assert(!computer.busy() && session.past.size() == 1 && session.pending);
+    assert(!computer.busy() && gameState.session.past.size() == 1 && gameState.session.pending);
     syncAnimation();
     animation.finishImmediately();
 }
 
 void Application::checkMoveHintAndHistory() {
     performMenuAction(2, 2);
-    assert(settings.whitePlayer == 0);
-    auto beforeHint = session.game;
+    assert(gameState.settings.whitePlayer == 0);
+    auto beforeHint = gameState.session.game;
     performMenuAction(1, 3);
     waitForComputerResult();
-    assert(!computer.busy() && hint &&
-           !std::memcmp(&beforeHint, &session.game, sizeof(beforeHint)));
+    assert(!computer.busy() && gameState.hint &&
+           !std::memcmp(&beforeHint, &gameState.session.game, sizeof(beforeHint)));
     performMenuAction(1, 1);
-    assert(!session.computerRequested && !hint);
+    assert(!gameState.session.computerRequested && !gameState.hint);
     performMenuAction(1, 2);
-    assert(!session.computerRequested);
+    assert(!gameState.session.computerRequested);
 }
 
 void Application::checkComputerForceAndReset() {
@@ -868,15 +881,15 @@ void Application::checkComputerForceAndReset() {
     updateComputer();
     performMenuAction(1, 0);
     waitForComputerResult();
-    assert(!computer.busy() && session.past.size() == 2 && session.pending);
+    assert(!computer.busy() && gameState.session.past.size() == 2 && gameState.session.pending);
     syncAnimation();
     animation.finishImmediately();
     performMenuAction(2, 3);
     updateComputer();
     performMenuAction(0, 0);
-    assert(alertId == 402);
+    assert(ui.alertId == 402);
     dismissAlert(1);
-    assert(!computer.busy() && session.past.empty() && session.bookEligible);
+    assert(!computer.busy() && gameState.session.past.empty() && gameState.session.bookEligible);
 }
 
 void Application::waitForComputerResult() {

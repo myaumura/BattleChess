@@ -1,6 +1,7 @@
 #include "core/Application.h"
 #include "core/ApplicationInternal.h"
-#include "assets.hpp"
+#include "drawing/LaunchScreen.h"
+#include "ui/MacCursor.h"
 #include <iostream>
 #include <stdexcept>
 
@@ -90,36 +91,15 @@ int runApplication(int argc, char **argv) {
     return application.run();
 }
 
-GameTextures::GameTextures(SDL_Renderer *rendererPtr, const fs::path &assets, bool check) {
-    perspective =
-        loadTexture(rendererPtr, assets / "external_graphics/screens/perspective_board.png");
-    flatBoard = loadTexture(rendererPtr, assets / "external_graphics/screens/flat_board.png");
-    standing = loadPieceTextures(rendererPtr, assets / "external_graphics/standing/decoded.2bpp",
-                                 standing_shapes, int(std::size(standing_shapes)));
-    flatPieces = loadPieceTextures(
-        rendererPtr, assets / "external_graphics/flat_pieces/decoded.2bpp", flat_piece_shapes, 6);
-    for (int i = 400; i <= 403; ++i)
-        promote.push_back(
-            loadTexture(rendererPtr, assets / "pictures" / ("PICT_" + std::to_string(i) + ".png")));
-    if (check)
-        for (auto &f : frames) {
-            auto t = loadTexture(rendererPtr, assets / f.path);
-            float x, y;
-            require(SDL_GetTextureSize(t.get(), &x, &y), "Asset size");
-            if (x != f.width || y != f.height)
-                throw std::runtime_error("Asset dimensions differ");
-        }
-}
-
 Application::Application(const ApplicationOptions &options, SDL_Window *window,
                          SDL_Renderer *renderer, GameTextures &textures, AnimationHost &animation,
                          uint32_t &randomState)
     : options(options), window(window), rendererPtr(renderer), textures(textures),
-      animation(animation), computer(randomState), modem(options.serialPath),
+      animation(animation), gameState(options.smoke), computer(randomState),
+      modem(options.serialPath),
       blockedCursor(loadCursor(options.data / "assets/raw/System_CURS_4.bin")),
       thinkingCursor(loadCursor(options.data / "assets/raw/CURS_400.bin")),
-      checkedCursor(loadCursor(options.data / "assets/raw/CURS_401.bin")), flat(options.flat),
-      settings{0, 0, uint8_t(options.smoke ? 0 : 1), 0, 1, 0} {
+      checkedCursor(loadCursor(options.data / "assets/raw/CURS_401.bin")), ui(options.flat) {
     require(options.serialPath.empty() || modem.connected(), "Open serial device");
     fileEvent = registerFileDialogEvent();
 }
@@ -127,7 +107,7 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
 /* Quit 0x2cd4/0x3cbe: both native quit paths send the original modem line. */
 void Application::requestQuit() {
     if (!quitting && modem.connected() &&
-        (settings.whitePlayer == 2 || settings.blackPlayer == 2)) {
+        (gameState.settings.whitePlayer == 2 || gameState.settings.blackPlayer == 2)) {
         quitting = true;
         quitDeadline = SDL_GetTicks() + 2000;
         modem.quit();
@@ -135,99 +115,11 @@ void Application::requestQuit() {
         running = false;
 }
 
-/* Native SDL dispatcher; consume events on the host thread in their original order. */
-void Application::handleEvent(const SDL_Event &e) {
-    if (e.type == SDL_EVENT_QUIT)
-        requestQuit();
-    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-        dialogButton.cancel();
-        closeMenu();
-    }
-    if (e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE)
-        mouseX = mouseY = -1;
-    if (e.type == SDL_EVENT_WINDOW_MOUSE_ENTER) {
-        float x, y;
-        SDL_GetMouseState(&x, &y);
-        require(SDL_RenderCoordinatesFromWindow(rendererPtr, x, y, &mouseX, &mouseY),
-                "Cursor conversion");
-    }
-    if (e.type == fileEvent) {
-        std::unique_ptr<FileResult> result(static_cast<FileResult *>(e.user.data1));
-        receiveFileResult(*result);
-    }
-    if (e.type == SDL_EVENT_MOUSE_MOTION) {
-        require(
-            SDL_RenderCoordinatesFromWindow(rendererPtr, e.motion.x, e.motion.y, &mouseX, &mouseY),
-            "Cursor conversion");
-        trackMenu(int(mouseX), int(mouseY));
-    }
-    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
-        float x, y;
-        require(SDL_RenderCoordinatesFromWindow(rendererPtr, e.button.x, e.button.y, &x, &y),
-                "Mouse conversion");
-        mouseX = x;
-        mouseY = y;
-        handlePointerPress(int(x), int(y));
-    }
-    if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
-        float x, y;
-        require(SDL_RenderCoordinatesFromWindow(rendererPtr, e.button.x, e.button.y, &x, &y),
-                "Mouse conversion");
-        mouseX = x;
-        mouseY = y;
-        handlePointerRelease(int(x), int(y));
-    }
-    if (textDialog.open && e.type == SDL_EVENT_TEXT_INPUT) {
-        textDialog.replace(e.text.text);
-        return;
-    }
-    if (textDialog.open && e.type == SDL_EVENT_KEY_DOWN) {
-        handleTextKey(e.key.key, e.key.mod);
-        return;
-    }
-    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-        if (e.key.key == SDLK_ESCAPE) {
-            closeMenu();
-            session.selected = -1;
-            if (alertId == 402)
-                dismissAlert(2);
-        }
-        if ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) && alertId)
-            dismissAlert(1);
-        if (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) {
-            if (e.key.key == SDLK_N)
-                performMenuAction(0, 0);
-            if (e.key.key == SDLK_O)
-                performMenuAction(0, 1);
-            if (e.key.key == SDLK_S)
-                performMenuAction(0, 2);
-            if (e.key.key == SDLK_E)
-                performMenuAction(0, kExportPgnItem);
-            if (e.key.key == SDLK_I)
-                performMenuAction(0, kImportPgnItem);
-            if (e.key.key == SDLK_G)
-                performMenuAction(0, kExportGifItem);
-            if (e.key.key == SDLK_Q)
-                performMenuAction(0, 6);
-            if (e.key.key == SDLK_F)
-                performMenuAction(1, 0);
-            if (e.key.key == SDLK_M)
-                performMenuAction(1, 3);
-            if (e.key.key == SDLK_T)
-                performMenuAction(6, 3);
-            if (e.key.key == SDLK_B)
-                performMenuAction(1, 1);
-            if (e.key.key == SDLK_R)
-                performMenuAction(1, 2);
-        }
-    }
-}
-
 int Application::run() {
     modemCheckDeadline = SDL_GetTicks() + 45000;
     if (options.modemCheck) {
         require(modem.connected(), "--modem-check requires --serial DEVICE");
-        settings.whitePlayer = settings.blackPlayer = 0;
+        gameState.settings.whitePlayer = gameState.settings.blackPlayer = 0;
         performMenuAction(2, 7);
     }
     while (running) {

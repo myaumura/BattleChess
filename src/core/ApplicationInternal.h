@@ -1,17 +1,15 @@
 #ifndef BC_APPLICATION_INTERNAL_H
 #define BC_APPLICATION_INTERNAL_H
 
-#include "features/animation/AnimationHost.h"
-#include "features/computer/ComputerPlayer.h"
-#include "core/FileDialog.h"
-#include "core/GameSession.h"
-#include "features/modem/ModemHost.h"
-#include "core/ResourceDialog.h"
-#include "SaveGame.h"
-#include "core/SDLHelpers.h"
-#include "features/board/SetupUI.h"
-#include "core/TextDialog.h"
-#include "TimeControl.h"
+#include "game/GameState.h"
+#include "interface/FileDialog.h"
+#include "object/GameTextures.h"
+#include "system/SDLHelpers.h"
+#include "ui/UIState.h"
+#include "drawing/AnimationHost.h"
+#include "management/ComputerPlayer.h"
+#include "management/ModemHost.h"
+#include "original.hpp"
 
 struct ApplicationOptions {
     fs::path data, screenshotPath;
@@ -20,14 +18,7 @@ struct ApplicationOptions {
     bool smoke = false, check = false, flat = false, animationCheck = false, modemCheck = false;
 };
 
-/* Renderer-owned artwork, loaded once and shared by every host drawing path. */
-struct GameTextures {
-    GameTextures(SDL_Renderer *, const fs::path &assets, bool check);
-    Texture perspective{nullptr, SDL_DestroyTexture}, flatBoard{nullptr, SDL_DestroyTexture};
-    std::vector<Texture> standing, flatPieces, promote;
-};
-
-/* Internal host interface. These files share one SDL-thread-owned state; the
+/* Internal host interface. The UI and game state belong to the SDL thread; the
  * recovered C engine and asynchronous hosts keep their existing interfaces.
  * Window, renderer, textures and animation outlive Application in runApplication. */
 class Application {
@@ -42,42 +33,17 @@ class Application {
     SDL_Renderer *rendererPtr;
     GameTextures &textures;
     AnimationHost &animation;
-    GameSession session;
+    GameState gameState;
     ComputerPlayer computer;
     ModemHost modem;
     Cursor blockedCursor, thinkingCursor, checkedCursor;
+    UIState ui;
 
-    bool flat;
-    bool autoAnswer = false, waitingForRemoteEnd = false;
-    std::vector<game::BCMove> remotePromotion;
-    uint8_t remotePromotionPiece = 0;
-    std::optional<game::BCMove> hint;
-    Uint64 hintStarted = 0;
-    unsigned computerEnding = 0;
-    int menu = -1, menuItem = -1, speedMenuItem = -1;
-    // Native extension: a menu released over its title stays open for click-to-select.
-    bool menuSticky = false;
-    static constexpr int kAnimationSpeedItem = 9;
-    static constexpr int kExportPgnItem = 8, kImportPgnItem = 9, kExportGifItem = 10;
     bool running = true, quitting = false;
     Uint64 quitDeadline = 0;
     int rendered = 0;
-    saveGame::BCSaveFile saved{};
-    saveGame::BCSaveSettings settings;
-    timeControl::BCThinkingTime thinkingTime{0, 6};
-    TextDialog textDialog;
-    fs::path currentFile;
-    float mouseX = 0, mouseY = 0;
-    bool fileWaiting = false, editing = false, previousFlat = false;
-    SetupUI setup{};
-    int alertId = 0, confirmAction = 0;
-    ResourceDialogButton dialogButton;
-    std::string message;
     Uint32 fileEvent;
     const int logicalWidth = original_content_width;
-    const int menuIds[7] = {401, 402, 403, 404, 400, 405, 406};
-    const int menuX[7] = {30, 80, 130, 220, 8, 30, 275};
-    const int menuWidth[7] = {45, 45, 80, 45, 18, 160, 60};
     enum class ModemCheckStage : uint8_t {
         localMove,
         remoteMove,
@@ -89,33 +55,38 @@ class Application {
     ModemCheckStage modemCheckStage = ModemCheckStage::localMove;
     Uint64 modemCheckDeadline = 0;
 
-    // Startup and event dispatch (Application.cpp).
-    void handleEvent(const SDL_Event &);
     void requestQuit();
 
-    // Menus, dialogs and pointer input (ApplicationUI.cpp).
+    // Menus
+    static constexpr int kAnimationSpeedItem = 9;
+    static constexpr int kExportPgnItem = 8, kImportPgnItem = 9, kExportGifItem = 10;
     const OriginalMenu &menuResource(int index);
-    void showAlert(const std::string &value);
-    void openTimeDialog();
-    void acceptTextDialog();
-    void handleTextKey(SDL_Keycode, SDL_Keymod);
-    void saveGame(const fs::path &path);
-    void exportPgnFile(fs::path path);
-    void importPgnFile(const fs::path &path);
-    void receiveFileResult(const FileResult &);
-    void openFileDialog(FileOperation);
-
-    // Animated GIF export (ApplicationRecord.cpp).
-    int exportGifFile(fs::path path);
     bool menuItemEnabled(int menu, int item);
     void performMenuAction(int menu, int item);
-    void dismissAlert(int item);
     int menuHeadingAt(int x, int y);
     SDL_Rect speedMenuBounds() const;
     void trackMenu(int x, int y);
     void closeMenu();
+
+    // Dialogs
+    void showAlert(const std::string &value);
+    void dismissAlert(int item);
+    void openTimeDialog();
+    void acceptTextDialog();
+    void handleTextKey(SDL_Keycode, SDL_Keymod);
+    void openFileDialog(FileOperation);
+
+    // Input
+    void handleEvent(const SDL_Event &);
     void handlePointerRelease(int x, int y);
     void handlePointerPress(int x, int y);
+
+    // Saved games and exports
+    void saveGame(const fs::path &path);
+    void exportPgnFile(fs::path path);
+    void importPgnFile(const fs::path &path);
+    void receiveFileResult(const FileResult &);
+    int exportGifFile(fs::path path);
 
     // Turn scheduling and remote play (ApplicationGame.cpp).
     void sendBoard();

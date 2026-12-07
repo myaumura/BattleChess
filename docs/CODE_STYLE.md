@@ -7,11 +7,11 @@ BattleChess combines a C++17 engine with a C++17/SDL3 host. Use the conventions 
 | Area | Role | Naming approach |
 |---|---|---|
 | `src/` | Application, SDL rendering and native platform adapters | C++ conventions below for new and refactored modules |
-| `lib/*.cpp` | C++ engine, presentation and rendering helpers | C++ conventions; preserve recovered layouts and numeric identifiers |
+| Recovered modules in `src/game/`, `src/drawing/`, and `src/system/` | Game logic, presentation and modem support | C++ conventions; preserve recovered layouts and numeric identifiers |
 | `tests/` | Core checks and native integration checks | Follow the language and module being checked |
 | External `BC_DATA_DIR` pack | Generated resource catalogs, fonts and original data | Generator-owned names and formatting; see [the data contract](DATA.md) |
 
-Preserve original offsets, recovered labels and provenance comments. Keep native adapters identified as such. Style changes must preserve board representation, resource IDs, error messages, rendering/input order, timing and RNG usage.
+The opening comments on recovered modules identify their provenance and summarize their purpose. Native adapters for recovered formats identify their role in the same comments. Preserve original offsets, recovered labels and provenance comments. Style changes must preserve board representation, resource IDs, error messages, rendering/input order, timing and RNG usage.
 
 ## C++ naming
 
@@ -25,7 +25,7 @@ Preserve original offsets, recovered labels and provenance comments. Keep native
 | C++ constants (`constexpr` and namespace-scope `const`) | kCamelCase | `kMaxBoardPieces`, `kItemTypeMask` |
 | Named namespaces and namespace aliases | lowerCamelCase | `fs`; `resourceDialog` if introduced |
 
-Selected declarations from [ResourceDialog.h](../src/core/ResourceDialog.h) and [SetupUI.h](../src/features/board/SetupUI.h):
+Selected declarations from [ResourceDialog.h](../src/ui/components/ResourceDialog.h) and [SetupUI.h](../src/ui/SetupUI.h):
 
 ```cpp
 enum class ResourceDialogKind : uint8_t {
@@ -63,7 +63,7 @@ When renaming a file, update every include and CMake source path. Their case mus
 
 Put each enum case on its own line, with a trailing comma after the last case.
 
-Indent the contents of every namespace, including anonymous namespaces, by four spaces (`NamespaceIndentation: All`). Keep implementation helpers and constants in anonymous namespaces inside `.cpp` files, as in [ResourceDialog.cpp](../src/core/ResourceDialog.cpp) and [SetupUI.cpp](../src/features/board/SetupUI.cpp). A named module namespace can group public declarations and definitions; update its callers together when introducing one.
+Indent the contents of every namespace, including anonymous namespaces, by four spaces (`NamespaceIndentation: All`). Keep implementation helpers and constants in anonymous namespaces inside `.cpp` files, as in [ResourceDialog.cpp](../src/ui/components/ResourceDialog.cpp) and [SetupUI.cpp](../src/ui/SetupUI.cpp). A named module namespace can group public declarations and definitions; update its callers together when introducing one.
 
 Example from `SetupUI.cpp`:
 
@@ -81,14 +81,14 @@ Run from the repository root with `clang-format` installed. If the executable is
 
 ```sh
 clang-format --style=file:config/clang-format.yaml -i \
-    src/core/ResourceDialog.h src/core/ResourceDialog.cpp
+    src/ui/components/ResourceDialog.h src/ui/components/ResourceDialog.cpp
 ```
 
 To check formatting without changing files:
 
 ```sh
 clang-format --style=file:config/clang-format.yaml --dry-run --Werror \
-    src/core/ResourceDialog.h src/core/ResourceDialog.cpp
+    src/ui/components/ResourceDialog.h src/ui/components/ResourceDialog.cpp
 ```
 
 Format only files involved in the change. Recovered and generated source keeps its separate provenance and generation workflow; see [the data contract](DATA.md).
@@ -97,4 +97,4 @@ Format only files involved in the change. Recovered and generated source keeps i
 
 Keep public headers small and group related work into named functions. For example, `drawResourceDialog` coordinates frame, icon and item drawing while private helpers handle text wrapping, pictures and clipping. Preserve the sequence of operations and failure handling when extracting those helpers.
 
-Name C++ check scenarios after the behavior they verify, such as `checkClearPreservesHeldPiece` and `checkDoneRejectsInvalidBoard` in [SetupUICheck.cpp](../tests/SetupUICheck.cpp). Preserve existing assertions and validate changes with [the documented build checks](BUILD.md#checks-and-troubleshooting).
+Name C++ check scenarios after the behavior they verify, such as `checkClearPreservesHeldPiece` and `checkDoneRejectsInvalidBoard` in [SetupUICheck.cpp](../tests/ui/SetupUICheck.cpp). Preserve existing assertions and validate changes with [the documented build checks](BUILD.md#checks-and-troubleshooting).

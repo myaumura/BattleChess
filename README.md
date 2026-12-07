@@ -78,14 +78,25 @@ Settings → Animation Speed opens a submenu with 1x (original timing), 1.25x, 1
 ## Layout
 
 ```text
-config/    Build and formatting configuration
-lib/       C++ engine and presentation code
-src/core/      SDL application and shared platform adapters
-src/features/ SDL host code grouped by feature
-resources/ App icon and native-game screenshots
-tests/     C++ core and integration checks
-tools/     Build and run scripts only
-docs/      Build instructions, code style, roadmap and external data requirements
+config/          Build and formatting configuration
+src/main.cpp     Native entry point
+src/core/        SDL application loop and integration checks
+src/interface/   SDL input dispatch and native file picker
+src/drawing/     Scene rendering, launch screen and animation
+src/audio/       SDL sound playback
+src/actions/     Menu commands and game file operations
+src/management/  Computer search and modem workers
+src/entity/      Live game session and history
+src/object/      Renderer-owned game textures
+src/ui/          Dialogs, board setup and reusable controls
+src/util/        PGN and GIF codecs
+src/game/        Game rules, board state, saves and turn scheduling
+  search/        Opening book, position evaluation and move search
+src/system/      SDL helpers and serial modem support
+resources/       App icon and native-game screenshots
+tests/           C++ checks grouped by module
+tools/           Build and run scripts
+docs/            Architecture, build, style, roadmap and data requirements
 ```
 
 Functions retain original addresses and recovery explanations where known. Native adapters are identified separately. Decompiler exports, Ghidra projects, recovery scripts, and evidence captures belong to the reverse-engineering workspace.

@@ -1,39 +1,42 @@
 add_library(board_ui STATIC
-    src/features/board/SetupUI.cpp
-    src/features/board/hint_outline.cpp
+    src/ui/SetupUI.cpp
+    src/drawing/hint_outline.cpp
 )
 
 target_include_directories(board_ui PUBLIC src)
 target_link_libraries(board_ui PUBLIC recovered_core)
 
 add_library(pgn_export STATIC
-    src/features/pgn/PGNExport.cpp
-    src/features/pgn/PGNImport.cpp
+    src/util/PGNExport.cpp
+    src/util/PGNImport.cpp
 )
 target_include_directories(pgn_export PUBLIC src)
 target_link_libraries(pgn_export PUBLIC recovered_core)
 
-add_library(gif_writer STATIC src/features/gif/GIFWriter.cpp)
+add_library(gif_writer STATIC src/util/GIFWriter.cpp)
 target_include_directories(gif_writer PUBLIC src)
 
 if(BC_BUILD_APP)
+    add_library(sdl_platform STATIC src/system/SDLHelpers.cpp)
+    target_include_directories(sdl_platform PUBLIC src)
+    target_link_libraries(sdl_platform PUBLIC SDL3::SDL3)
+
     add_library(sdl_ui STATIC
-        src/core/FileDialog.cpp
-        src/core/MacBitmapFont.cpp
-        src/core/QuickDrawControl.cpp
-        src/core/ResourceDialog.cpp
-        src/core/SDLHelpers.cpp
-        src/core/TextDialog.cpp
+        src/ui/MacCursor.cpp
+        src/ui/components/MacBitmapFont.cpp
+        src/ui/components/QuickDrawControl.cpp
+        src/ui/components/ResourceDialog.cpp
     )
 
     target_include_directories(sdl_ui PUBLIC src)
     target_link_libraries(sdl_ui PUBLIC
         presentation
-        SDL3::SDL3
+        sdl_platform
     )
 
     add_library(animation_host STATIC
-        src/features/animation/AnimationHost.cpp
+        src/audio/AnimationAudio.cpp
+        src/drawing/AnimationHost.cpp
         "${BC_DATA_DIR}/animation_data.hpp"
     )
 
@@ -44,9 +47,10 @@ if(BC_BUILD_APP)
             SDL3::SDL3
         PRIVATE
             presentation
+            sdl_platform
     )
 
-    add_library(computer_player STATIC src/features/computer/ComputerPlayer.cpp)
+    add_library(computer_player STATIC src/management/ComputerPlayer.cpp)
     target_include_directories(computer_player PUBLIC src)
     target_link_libraries(computer_player
         PUBLIC
@@ -56,7 +60,7 @@ if(BC_BUILD_APP)
             presentation
     )
 
-    add_library(modem_host STATIC src/features/modem/ModemHost.cpp)
+    add_library(modem_host STATIC src/management/ModemHost.cpp)
     target_include_directories(modem_host PUBLIC src)
     target_link_libraries(modem_host PUBLIC
         recovered_core
