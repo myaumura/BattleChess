@@ -69,7 +69,7 @@ Add `-DCMAKE_PREFIX_PATH=/path/to/sdl3` when SDL is installed outside CMake's se
 
 Click a piece, then its destination. The menus provide new game, open/save, take back, replay, board setup, move suggestions, and player/view settings. Human White and Mac Black are the initial modes. Promotion presents the recovered piece choices after the pawn moves.
 
-Command/Ctrl+N, O, S, B, R, and Q access the corresponding menu actions. Command/Ctrl+F forces a computer move; Command/Ctrl+M suggests a move. Escape dismisses a menu or selection. `--flat` starts with the flat board, and `--serial DEVICE` connects a POSIX serial device. `--help` lists application options.
+Command/Ctrl+N, O, S, B, R, and Q access the corresponding menu actions. Command/Ctrl+F forces a computer move; Command/Ctrl+M suggests a move. Open menus with a click or by pressing, dragging and releasing. Escape dismisses a menu or selection. `--flat` starts with the flat board, and `--serial DEVICE` connects a POSIX serial device. `--help` lists application options.
 
 File → Export PGN… (Command/Ctrl+E) writes the session's recorded moves. Games started from a custom position include a FEN tag. File → Import PGN… (Command/Ctrl+I) loads the first game's main line for Take Back and Replay. File → Export GIF… (Command/Ctrl+G) records the current session's move animations.
 

@@ -287,7 +287,7 @@ void Application::performMenuAction(int m, int item) {
     if (!menuItemEnabled(m, item))
         return;
     // HANDLEME 0x10604 clears menu highlighting for both MenuSelect and MenuKey.
-    menu = menuItem = speedMenuItem = -1;
+    closeMenu();
     if (m == 0) {
         if (item == 0) {
             alertId = 402;
@@ -358,6 +358,7 @@ void Application::performMenuAction(int m, int item) {
     if (m == 2 && item == kAnimationSpeedItem) {
         menu = 2;
         menuItem = kAnimationSpeedItem;
+        menuSticky = true;
     }
     if (m == 2 && item == 1) {
         animation.cancel();
@@ -467,7 +468,12 @@ SDL_Rect Application::speedMenuBounds() const {
     return {menuX[2] + 249, 22 + kAnimationSpeedItem * 18, 128, 5 * 18 + 4};
 }
 
-/* Native MenuSelect adapter (0x103f6): track headings and enabled rows while held. */
+void Application::closeMenu() {
+    menu = menuItem = speedMenuItem = -1;
+    menuSticky = false;
+}
+
+/* Native MenuSelect adapter (0x103f6): track headings and enabled rows in the open menu. */
 void Application::trackMenu(int x, int y) {
     if (menu < 0)
         return;
@@ -493,7 +499,9 @@ void Application::trackMenu(int x, int y) {
 }
 
 /* Native ModalDialog/MenuSelect adapter (0x3894/0x103f6): dispatch mouse
- * commands only on release; a drag cannot activate a different button. */
+ * commands only on release; a drag cannot activate a different button.
+ * Native extension: releasing over a menu title keeps that menu open, so a
+ * second click selects an item (press-drag-release still works). */
 void Application::handlePointerRelease(int x, int y) {
     const auto *dialog = textDialog.open
                              ? findResourceDialog(textDialog.resourceId, ResourceDialogKind::dialog)
@@ -513,9 +521,13 @@ void Application::handlePointerRelease(int x, int y) {
     if (menu < 0)
         return;
     trackMenu(x, y);
+    if (!menuSticky && menuHeadingAt(x, y) >= 0) {
+        menuSticky = true;
+        return;
+    }
     int selectedMenu = menu, selectedItem = menuItem;
     int selectedSpeed = speedMenuItem;
-    menu = menuItem = speedMenuItem = -1;
+    closeMenu();
     if (selectedMenu == 2 && selectedItem == kAnimationSpeedItem && selectedSpeed >= 0 &&
         menuItemEnabled(2, kAnimationSpeedItem)) {
         animation.speed = 1 + selectedSpeed * 0.25;
@@ -569,12 +581,21 @@ void Application::handlePointerPress(int x, int y) {
         return;
     }
     if (y < 20) {
-        menu = menuHeadingAt(x, y);
-        menuItem = speedMenuItem = -1;
+        const int heading = menuHeadingAt(x, y);
+        // Clicking the title of an open click-opened menu closes it.
+        const int nextMenu = menuSticky && heading == menu ? -1 : heading;
+        closeMenu();
+        menu = nextMenu;
         return;
     }
-    if (menu >= 0)
+    if (menu >= 0) {
+        if (menuSticky) {
+            trackMenu(x, y);
+            if (menuItem < 0)
+                closeMenu();
+        }
         return;
+    }
     int display = presentation::hitSquare(x, y - 20, flat);
     if (editing) {
         if (auto error =

@@ -139,8 +139,10 @@ void Application::requestQuit() {
 void Application::handleEvent(const SDL_Event &e) {
     if (e.type == SDL_EVENT_QUIT)
         requestQuit();
-    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST)
+    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         dialogButton.cancel();
+        closeMenu();
+    }
     if (e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE)
         mouseX = mouseY = -1;
     if (e.type == SDL_EVENT_WINDOW_MOUSE_ENTER) {
@@ -185,7 +187,7 @@ void Application::handleEvent(const SDL_Event &e) {
     }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         if (e.key.key == SDLK_ESCAPE) {
-            menu = menuItem = speedMenuItem = -1;
+            closeMenu();
             session.selected = -1;
             if (alertId == 402)
                 dismissAlert(2);

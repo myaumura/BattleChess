@@ -55,6 +55,8 @@ class Application {
     Uint64 hintStarted = 0;
     unsigned computerEnding = 0;
     int menu = -1, menuItem = -1, speedMenuItem = -1;
+    // Native extension: a menu released over its title stays open for click-to-select.
+    bool menuSticky = false;
     static constexpr int kAnimationSpeedItem = 9;
     static constexpr int kExportPgnItem = 8, kImportPgnItem = 9, kExportGifItem = 10;
     bool running = true, quitting = false;
@@ -111,6 +113,7 @@ class Application {
     int menuHeadingAt(int x, int y);
     SDL_Rect speedMenuBounds() const;
     void trackMenu(int x, int y);
+    void closeMenu();
     void handlePointerRelease(int x, int y);
     void handlePointerPress(int x, int y);
 
