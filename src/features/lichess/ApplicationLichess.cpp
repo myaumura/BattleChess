@@ -13,16 +13,7 @@
  * hints and local-only commands are disabled. API facts follow the published OpenAPI
  * specification (lichess-org/api). */
 
-#ifndef BC_HAVE_LICHESS
-#define BC_HAVE_LICHESS 0
-#endif
-
 namespace {
-    constexpr const char *kDefaultBase = "https://lichess.org";
-#if BC_HAVE_LICHESS
-    // Generic client name; it identifies the application, never the user.
-    constexpr const char *kUserAgent = "BattleChess-native/1.0 (Lichess Board API client)";
-#endif
     constexpr const char *kTokenPage =
         "https://lichess.org/account/oauth/token/create?scopes%5B%5D=board:play"
         "&scopes%5B%5D=challenge:read&scopes%5B%5D=challenge:write&description=Battle+Chess";
@@ -55,88 +46,23 @@ namespace {
     }
 } // namespace
 
-LichessState::LichessState(const char *server) : testServer(server ? server : "") {
-    if (testServer.empty())
-        return;
-    const size_t host = testServer.rfind("https://", 0) == 0 ? 8 : 7;
-    if ((host == 7 && testServer.rfind("http://", 0) != 0) || testServer.size() <= host ||
-        testServer[host] == '/' || testServer.find_first_of("?# \t\r\n") != std::string::npos)
-        throw std::invalid_argument("BC_LICHESS_URL must be an HTTP(S) base URL");
-    while (testServer.back() == '/')
-        testServer.pop_back();
-}
-LichessState::~LichessState() = default;
-LichessState &LichessState::operator=(LichessState &&) noexcept = default;
-
-const char *LichessState::baseUrl() const {
-    return testServer.empty() ? kDefaultBase : testServer.c_str();
-}
-
-bool LichessState::usesKeychain() const {
-    return !offline && testServer.empty();
-}
-
-bool Application::lichessAvailable() const {
-    return BC_HAVE_LICHESS || lichess.offline;
-}
-
 bool Application::lichessMenuVisible() const {
-    return lichessAvailable() && !ui.editing && !modem.connected();
+    return lichess.connection.available() && !ui.editing && !modem.connected();
 }
 
-void Application::lichessRequest(const std::string &tag, const std::string &method,
-                                 const std::string &path, const std::string &form) {
-    if (lichess.offline) {
-        lichess.outbox.push_back(method + " " + path + (form.empty() ? "" : " " + form));
-        return;
+/* Native Lichess: send the player's own move the moment it commits. */
+bool Application::sendLichessMove(game::BCMove move, unsigned movingSide) {
+    if (!lichess.game.active)
+        return false;
+    if (lichess.game.ready && (movingSide == 0) == (lichess.game.color == "white")) {
+        std::string uci = {char('a' + (move.from & 7)), char('1' + (move.from >> 4)),
+                           char('a' + (move.to & 7)), char('1' + (move.to >> 4))};
+        if (move.special && move.piece >= 2 && move.piece <= 5)
+            uci += "  qrbn"[move.piece];
+        lichess.connection.request("move", "POST",
+                                   "/api/board/game/" + lichess.game.id + "/move/" + uci);
     }
-#if BC_HAVE_LICHESS
-    if (!lichess.client)
-        lichess.client = std::make_unique<LichessClient>(lichess.baseUrl(), kUserAgent);
-    lichess.client->setToken(lichess.token);
-    lichess.client->request(tag, method, path, form);
-#else
-    (void)tag;
-#endif
-}
-
-void Application::lichessOpenStream(const std::string &name, const std::string &method,
-                                    const std::string &path, const std::string &form) {
-    if (name == "game")
-        lichess.gameReady = false;
-    lichess.streamGenerations[name] = ++lichess.nextStreamGeneration;
-    if (lichess.offline) {
-        lichess.outbox.push_back("STREAM " + name + " " + method + " " + path +
-                                 (form.empty() ? "" : " " + form));
-        return;
-    }
-#if BC_HAVE_LICHESS
-    if (!lichess.client)
-        lichess.client = std::make_unique<LichessClient>(lichess.baseUrl(), kUserAgent);
-    lichess.client->setToken(lichess.token);
-    lichess.client->openStream(name, method, path, form, lichess.streamGenerations.at(name));
-#endif
-}
-
-void Application::lichessCloseStream(const std::string &name) {
-    lichess.streamGenerations.erase(name);
-    if (name == "game")
-        lichess.gameReady = false;
-    if (lichess.offline) {
-        lichess.outbox.push_back("CLOSE " + name);
-        return;
-    }
-#if BC_HAVE_LICHESS
-    if (lichess.client)
-        lichess.client->closeStream(name);
-#endif
-}
-
-static void openUrl(LichessState &lichess, const std::string &url) {
-    if (lichess.offline)
-        lichess.outbox.push_back("OPEN " + url);
-    else
-        SDL_OpenURL(url.c_str());
+    return true;
 }
 
 // ---------------------------------------------------------------- menu
@@ -146,9 +72,9 @@ const char *Application::lichessMenuLabel(int item) const {
     std::string &label = labels[item];
     switch (item) {
     case kLichessConnect:
-        label = lichess.connected    ? "Disconnect"
-                : lichess.connecting ? "Connecting..."
-                                     : "Connect...";
+        label = lichess.connection.connected    ? "Disconnect"
+                : lichess.connection.connecting ? "Connecting..."
+                                                : "Connect...";
         break;
     case kLichessForget:
         label = "Forget Lichess Token";
@@ -160,7 +86,7 @@ const char *Application::lichessMenuLabel(int item) const {
         label = "Leave Game";
         break;
     case kLichessAnalyse:
-        label = lichess.onlineSession && !lichess.inGame && !lichess.gameId.empty()
+        label = lichess.game.onlineSession && !lichess.game.active && !lichess.game.id.empty()
                     ? "Open Game on Lichess"
                     : "Analyse Game on Lichess";
         break;
@@ -168,22 +94,22 @@ const char *Application::lichessMenuLabel(int item) const {
         label = "Play Lichess AI";
         break;
     case kLichessChallenge:
-        label = lichess.challenging ? "Cancel Challenge" : "Challenge Player...";
+        label = lichess.lobby.challenging ? "Cancel Challenge" : "Challenge Player...";
         break;
     case kLichessSeek:
-        label = lichess.seeking ? "Cancel Search" : "Find Opponent";
+        label = lichess.lobby.seeking ? "Cancel Search" : "Find Opponent";
         break;
     case kLichessTime:
-        label = std::string("Time: ") + lichessTimeControls()[lichess.timeControl].label;
+        label = std::string("Time: ") + lichessTimeControls()[lichess.lobby.timeControl].label;
         break;
     case kLichessAnimations:
         label = std::string("Animations: ") + lichessPolicyName(lichess.policy);
         break;
     case kLichessDraw:
-        label = lichess.opponentOffersDraw ? "Accept Draw" : "Offer Draw";
+        label = lichess.game.opponentOffersDraw ? "Accept Draw" : "Offer Draw";
         break;
     case kLichessResign:
-        label = splitUciMoves(lichess.state.moves).size() < 2 ? "Abort Game" : "Resign";
+        label = splitUciMoves(lichess.game.state.moves).size() < 2 ? "Abort Game" : "Resign";
         break;
     default:
         label = "-";
@@ -192,34 +118,34 @@ const char *Application::lichessMenuLabel(int item) const {
 }
 
 bool Application::lichessItemEnabled(int item) const {
-    const bool idle =
-        lichess.connected && !lichess.inGame && !lichess.seeking && !lichess.challenging;
+    const bool idle = lichess.connection.connected && !lichess.game.active &&
+                      !lichess.lobby.seeking && !lichess.lobby.challenging;
     switch (item) {
     case kLichessConnect:
-        return !lichess.connecting;
+        return !lichess.connection.connecting;
     case kLichessForget:
-        return !lichess.inGame;
+        return !lichess.game.active;
     case kLichessGames:
-        return lichess.connected;
+        return lichess.connection.connected;
     case kLichessLeave:
-        return lichess.inGame;
+        return lichess.game.active;
     case kLichessAnalyse:
-        return !lichess.inGame && ((lichess.onlineSession && !lichess.gameId.empty()) ||
-                                   !gameState.session.past.empty());
+        return !lichess.game.active && ((lichess.game.onlineSession && !lichess.game.id.empty()) ||
+                                        !gameState.session.past.empty());
     case kLichessPlayAi:
         return idle;
     case kLichessChallenge:
-        return idle || (lichess.challenging && !lichess.inGame);
+        return idle || (lichess.lobby.challenging && !lichess.game.active);
     case kLichessSeek:
-        return lichess.connected && !lichess.inGame && !lichess.challenging &&
-               (lichess.seeking || lichessTimeControls()[lichess.timeControl].seekable);
+        return lichess.connection.connected && !lichess.game.active && !lichess.lobby.challenging &&
+               (lichess.lobby.seeking || lichessTimeControls()[lichess.lobby.timeControl].seekable);
     case kLichessTime:
-        return !lichess.inGame && !lichess.seeking;
+        return !lichess.game.active && !lichess.lobby.seeking;
     case kLichessAnimations:
         return true;
     case kLichessDraw:
     case kLichessResign:
-        return lichess.inGame && lichess.gameReady;
+        return lichess.game.active && lichess.game.ready;
     default:
         return false;
     }
@@ -238,40 +164,44 @@ std::string Application::lichessColorPreference() const {
 void Application::lichessMenuAction(int item) {
     switch (item) {
     case kLichessConnect: {
-        if (lichess.connected || lichess.connecting) {
+        if (lichess.connection.connected || lichess.connection.connecting) {
             lichessDisconnect();
             return;
         }
-        const char *environment = lichess.offline ? nullptr : std::getenv(
-            lichess.testServer.empty() ? "BC_LICHESS_TOKEN" : "BC_LICHESS_TEST_TOKEN");
+        const char *environment =
+            lichess.connection.offline
+                ? nullptr
+                : std::getenv(lichess.connection.usesTestServer() ? "BC_LICHESS_TEST_TOKEN"
+                                                                  : "BC_LICHESS_TOKEN");
         std::string token = environment && *environment ? environment : "";
-        if (token.empty() && lichess.usesKeychain())
+        if (token.empty() && lichess.connection.usesKeychain())
             token = loadLichessToken();
         if (!token.empty()) {
             lichessConnect(token, false);
             return;
         }
-        if (!lichess.testServer.empty()) {
+        if (lichess.connection.usesTestServer()) {
             showAlert("Set BC_LICHESS_TEST_TOKEN to connect to the test server.");
             return;
         }
         openLichessPrompt(kTokenPrompt);
-        openUrl(lichess, kTokenPage);
+        lichess.connection.openUrl(kTokenPage);
         return;
     }
     case kLichessForget: {
-        const bool stored = lichess.usesKeychain() && lichessTokenStorageAvailable();
+        const bool stored = lichess.connection.usesKeychain() && lichessTokenStorageAvailable();
         if (stored)
             forgetLichessToken();
         lichessDisconnect();
-        lichess.token.clear();
+        lichess.connection.token.clear();
         showAlert(stored ? "The Lichess token was removed from the Keychain."
                          : "The Lichess token was forgotten.");
         return;
     }
     case kLichessAnalyse:
-        if (lichess.onlineSession && !lichess.gameId.empty())
-            openUrl(lichess, std::string(lichess.baseUrl()) + "/" + lichess.gameId);
+        if (lichess.game.onlineSession && !lichess.game.id.empty())
+            lichess.connection.openUrl(std::string(lichess.connection.baseUrl()) + "/" +
+                                       lichess.game.id);
         else
             lichessAnalyse();
         return;
@@ -285,34 +215,35 @@ void Application::lichessMenuAction(int item) {
         lichessStartGame("ai");
         return;
     case kLichessChallenge:
-        if (lichess.challenging) {
+        if (lichess.lobby.challenging) {
             // Closing the keep-alive stream withdraws the challenge.
-            lichessCloseStream("challenge");
-            lichess.challenging = lichess.expectingGame = false;
+            lichess.connection.closeStream("challenge");
+            lichess.lobby.challenging = lichess.lobby.expectingGame = false;
         } else {
             openLichessPrompt(kUsernamePrompt);
         }
         return;
     case kLichessSeek:
-        if (lichess.seeking) {
-            lichessCloseStream("seek");
-            lichess.seeking = lichess.expectingGame = false;
+        if (lichess.lobby.seeking) {
+            lichess.connection.closeStream("seek");
+            lichess.lobby.seeking = lichess.lobby.expectingGame = false;
         } else {
             lichessStartGame("seek");
         }
         return;
     case kLichessTime:
-        lichess.timeControl = (lichess.timeControl + 1) % lichessTimeControls().size();
+        lichess.lobby.timeControl = (lichess.lobby.timeControl + 1) % lichessTimeControls().size();
         return;
     case kLichessAnimations:
         lichess.policy = LichessAnimationPolicy((int(lichess.policy) + 1) % 4);
         return;
     case kLichessDraw:
         // "yes" both offers and accepts.
-        lichessRequest("draw", "POST", "/api/board/game/" + lichess.gameId + "/draw/yes");
+        lichess.connection.request("draw", "POST",
+                                   "/api/board/game/" + lichess.game.id + "/draw/yes");
         return;
     case kLichessResign: {
-        bool abort = splitUciMoves(lichess.state.moves).size() < 2;
+        bool abort = splitUciMoves(lichess.game.state.moves).size() < 2;
         ui.dialogButton.cancel();
         ui.alertId = 402;
         ui.message = abort ? "Abort this Lichess game?" : "Resign this Lichess game?";
@@ -327,26 +258,26 @@ void Application::lichessMenuAction(int item) {
 // ---------------------------------------------------------------- connection
 
 void Application::lichessConnect(const std::string &token, bool fromPrompt) {
-    lichess.token = token;
-    lichess.tokenFromPrompt = fromPrompt;
-    lichess.connecting = true;
-    lichessRequest("account", "GET", "/api/account");
+    lichess.connection.token = token;
+    lichess.connection.tokenFromPrompt = fromPrompt;
+    lichess.connection.connecting = true;
+    lichess.connection.request("account", "GET", "/api/account");
 }
 
 void Application::lichessDisconnect() {
-    lichessCloseStream("events");
-    lichessCloseStream("game");
-    lichessCloseStream("seek");
-    lichessCloseStream("challenge");
-    lichess.connected = lichess.connecting = lichess.seeking = false;
-    lichess.inGame = false;
-    lichess.reconnectEventsAt = lichess.reconnectGameAt = 0;
-    lichess.challenges.clear();
-    lichess.promptedChallenge.clear();
-    lichess.games.clear();
-    lichess.lobbyOpen = lichess.lobbyOnConnect = false;
-    lichess.lobbyStatus.clear();
-    lichess.expectingGame = lichess.challenging = false;
+    lichess.connection.closeStream("events");
+    lichess.closeGameStream();
+    lichess.connection.closeStream("seek");
+    lichess.connection.closeStream("challenge");
+    lichess.connection.connected = lichess.connection.connecting = lichess.lobby.seeking = false;
+    lichess.game.active = false;
+    lichess.connection.reconnectEventsAt = lichess.game.reconnectAt = 0;
+    lichess.lobby.challenges.clear();
+    lichess.lobby.promptedChallenge.clear();
+    lichess.lobby.games.clear();
+    lichess.lobby.open = lichess.lobby.openOnConnect = false;
+    lichess.lobby.status.clear();
+    lichess.lobby.expectingGame = lichess.lobby.challenging = false;
 }
 
 /* Upload the session's PGN for analysis; works without a token. */
@@ -359,15 +290,15 @@ void Application::lichessAnalyse() {
         showAlert("This game cannot be exported as PGN.");
         return;
     }
-    lichessRequest("import", "POST", "/api/import", "pgn=" + formEscape(pgn));
+    lichess.connection.request("import", "POST", "/api/import", "pgn=" + formEscape(pgn));
 }
 
 /* Lichess AI, a direct challenge or a public seek, with the menu's time control.
  * Colour follows Settings: a single human side plays that colour, else random. */
 void Application::lichessStartGame(const std::string &kind, const std::string &username) {
-    const auto &control = lichessTimeControls()[lichess.timeControl];
+    const auto &control = lichessTimeControls()[lichess.lobby.timeControl];
     std::string color = "color=" + lichessColorPreference();
-    lichess.expectingGame = true;
+    lichess.lobby.expectingGame = true;
     std::string clock = control.days ? "days=" + std::to_string(control.days)
                                      : "clock.limit=" + std::to_string(control.minutes * 60) +
                                            "&clock.increment=" + std::to_string(control.increment);
@@ -376,39 +307,38 @@ void Application::lichessStartGame(const std::string &kind, const std::string &u
         int level = gameState.settings.level <= 1   ? 1
                     : gameState.settings.level >= 8 ? 8
                                                     : gameState.settings.level;
-        lichessRequest("challenge-ai", "POST", "/api/challenge/ai",
-                       "level=" + std::to_string(level) + "&" + clock + "&" + color);
+        lichess.connection.request("challenge-ai", "POST", "/api/challenge/ai",
+                                   "level=" + std::to_string(level) + "&" + clock + "&" + color);
     } else if (kind == "challenge") {
         // keepAliveStream keeps the challenge open until it is answered.
-        lichessOpenStream("challenge", "POST", "/api/challenge/" + username,
-                          "rated=false&" + clock + "&" + color + "&keepAliveStream=true");
-        lichess.challenging = true;
+        lichess.connection.openStream("challenge", "POST", "/api/challenge/" + username,
+                                      "rated=false&" + clock + "&" + color +
+                                          "&keepAliveStream=true");
+        lichess.lobby.challenging = true;
         showAlert("Challenge sent to " + username + ". Lichess > Cancel Challenge withdraws it.");
     } else {
         std::string seek = control.days ? "rated=false&days=" + std::to_string(control.days)
                                         : "rated=false&time=" + std::to_string(control.minutes) +
                                               "&increment=" + std::to_string(control.increment);
-        lichessOpenStream("seek", "POST", "/api/board/seek", seek + "&" + color);
-        lichess.seeking = true;
+        lichess.connection.openStream("seek", "POST", "/api/board/seek", seek + "&" + color);
+        lichess.lobby.seeking = true;
     }
 }
 
 // ---------------------------------------------------------------- incoming
 
 void Application::updateLichess() {
-#if BC_HAVE_LICHESS
-    if (lichess.client)
-        for (const auto &message : lichess.client->poll())
-            handleLichessMessage(message);
-#endif
+    for (const auto &message : lichess.connection.poll())
+        handleLichessMessage(message);
     Uint64 now = SDL_GetTicks();
-    if (lichess.connected && lichess.reconnectEventsAt && now >= lichess.reconnectEventsAt) {
-        lichess.reconnectEventsAt = 0;
-        lichessOpenStream("events", "GET", "/api/stream/event");
+    if (lichess.connection.connected && lichess.connection.reconnectEventsAt &&
+        now >= lichess.connection.reconnectEventsAt) {
+        lichess.connection.reconnectEventsAt = 0;
+        lichess.connection.openStream("events", "GET", "/api/stream/event");
     }
-    if (lichess.inGame && lichess.reconnectGameAt && now >= lichess.reconnectGameAt) {
-        lichess.reconnectGameAt = 0;
-        lichessOpenStream("game", "GET", "/api/board/game/stream/" + lichess.gameId);
+    if (lichess.game.active && lichess.game.reconnectAt && now >= lichess.game.reconnectAt) {
+        lichess.game.reconnectAt = 0;
+        lichess.openGameStream();
     }
     if (!animation.busy() && !gameState.session.pending)
         animation.minimumSpeed = 1;
@@ -417,12 +347,8 @@ void Application::updateLichess() {
 void Application::handleLichessMessage(const LichessMessage &incoming) {
     using Kind = LichessMessage::Kind;
     const std::string &tag = incoming.tag;
-    if (incoming.kind != Kind::response) {
-        auto generation = lichess.streamGenerations.find(tag);
-        if (generation == lichess.streamGenerations.end() ||
-            generation->second != incoming.streamGeneration)
-            return;
-    }
+    if (!lichess.acceptMessage(incoming))
+        return;
     if (incoming.kind == Kind::line) {
         auto json = Json::parse(incoming.body);
         if (!json)
@@ -434,9 +360,9 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         else if (tag == "challenge") {
             std::string done = (*json)["done"].str();
             if (!done.empty())
-                lichess.challenging = false;
+                lichess.lobby.challenging = false;
             if (done == "declined" || done == "canceled" || done == "expired")
-                lichess.expectingGame = false;
+                lichess.lobby.expectingGame = false;
             if (done == "declined")
                 showAlert("The challenge was declined.");
             else if (done == "canceled" || done == "expired")
@@ -445,36 +371,33 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         return;
     }
     if (incoming.kind == Kind::closed) {
-        lichess.streamGenerations.erase(tag);
-        if (tag == "game")
-            lichess.gameReady = false;
-        if (tag == "events" && lichess.connected) {
+        if (tag == "events" && lichess.connection.connected) {
             if (incoming.status == 401) {
                 lichessDisconnect();
                 showAlert("Lichess no longer accepts this token.");
             } else {
-                lichess.reconnectEventsAt = SDL_GetTicks() + kEventsRetry;
+                lichess.connection.reconnectEventsAt = SDL_GetTicks() + kEventsRetry;
             }
-        } else if (tag == "game" && lichess.inGame) {
+        } else if (tag == "game" && lichess.game.active) {
             if (incoming.status >= 400 && incoming.status < 500) {
                 // Refused (for example a game the Board API cannot play): leave it.
-                lichess.inGame = lichess.onlineSession = false;
-                for (auto &listed : lichess.games)
-                    if (listed.id == lichess.gameId)
+                lichess.game.active = lichess.game.onlineSession = false;
+                for (auto &listed : lichess.lobby.games)
+                    if (listed.id == lichess.game.id)
                         listed.boardPlayable = false;
                 showAlert("Lichess will not stream this game here (" + errorText(incoming) +
                           "). Play it on lichess.org.");
             } else {
-                lichess.reconnectGameAt = SDL_GetTicks() + kGameRetry;
+                lichess.game.reconnectAt = SDL_GetTicks() + kGameRetry;
             }
         } else if (tag == "seek") {
-            lichess.seeking = false;
+            lichess.lobby.seeking = false;
             if (incoming.status != 200)
                 showAlert("Lichess did not accept the search: " + errorText(incoming));
         } else if (tag == "challenge") {
-            lichess.challenging = false;
+            lichess.lobby.challenging = false;
             if (incoming.status != 200 && incoming.status != 0) {
-                lichess.expectingGame = false;
+                lichess.lobby.expectingGame = false;
                 showAlert("Lichess did not accept the challenge: " + errorText(incoming));
             }
         }
@@ -484,28 +407,28 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
     const bool ok = incoming.status >= 200 && incoming.status < 300;
     if (incoming.status == 429) {
         showAlert("Lichess asks to slow down. Try again in a minute.");
-        lichess.connecting = false;
+        lichess.connection.connecting = false;
         return;
     }
     if (tag == "account") {
-        lichess.connecting = false;
+        lichess.connection.connecting = false;
         if (ok) {
             auto json = Json::parse(incoming.body);
-            lichess.username = json ? (*json)["username"].str("Lichess player") : "Lichess player";
-            lichess.connected = true;
-            if (lichess.tokenFromPrompt && lichess.usesKeychain() &&
-                !saveLichessToken(lichess.token) &&
-                lichessTokenStorageAvailable())
+            lichess.connection.username =
+                json ? (*json)["username"].str("Lichess player") : "Lichess player";
+            lichess.connection.connected = true;
+            if (lichess.connection.tokenFromPrompt && lichess.connection.usesKeychain() &&
+                !saveLichessToken(lichess.connection.token) && lichessTokenStorageAvailable())
                 showAlert("Connected, but the token could not be saved in the Keychain.");
-            lichessOpenStream("events", "GET", "/api/stream/event");
+            lichess.connection.openStream("events", "GET", "/api/stream/event");
             // Running games show up in the lobby instead of taking over the board.
-            lichess.lobbyOnConnect = true;
-            lichessRequest("playing", "GET", "/api/account/playing?nb=50");
+            lichess.lobby.openOnConnect = true;
+            lichess.connection.request("playing", "GET", "/api/account/playing?nb=50");
         } else if (incoming.status == 401) {
-            if (!lichess.tokenFromPrompt && lichess.usesKeychain() &&
+            if (!lichess.connection.tokenFromPrompt && lichess.connection.usesKeychain() &&
                 !std::getenv("BC_LICHESS_TOKEN"))
                 forgetLichessToken();
-            lichess.token.clear();
+            lichess.connection.token.clear();
             showAlert("Lichess did not accept this token.");
         } else {
             showAlert("Unable to reach Lichess: " + errorText(incoming));
@@ -516,9 +439,9 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         auto json = ok ? Json::parse(incoming.body) : std::nullopt;
         if (!json)
             return;
-        std::vector<LichessState::LobbyGame> games;
+        std::vector<LichessLobby::Game> games;
         for (const auto &item : (*json)["nowPlaying"].items()) {
-            LichessState::LobbyGame game;
+            LichessLobby::Game game;
             game.id = item["gameId"].str();
             game.color = item["color"].str("white");
             const Json &opponent = item["opponent"];
@@ -532,18 +455,18 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
             game.secondsLeft = item["secondsLeft"].integer(-1);
             // The Board API cannot play bullet; those games stay on lichess.org.
             game.boardPlayable = game.speed != "bullet" && game.speed != "ultraBullet";
-            for (const auto &known : lichess.games)
+            for (const auto &known : lichess.lobby.games)
                 if (known.id == game.id && !known.boardPlayable)
                     game.boardPlayable = false;
             if (!game.id.empty())
                 games.push_back(game);
         }
-        lichess.games = games;
-        if (lichess.lobbyOnConnect) {
-            lichess.lobbyOnConnect = false;
-            if (!lichess.games.empty() && !lichess.inGame) {
-                lichess.lobbyOpen = true;
-                lichess.lobbySelection = 0;
+        lichess.lobby.games = games;
+        if (lichess.lobby.openOnConnect) {
+            lichess.lobby.openOnConnect = false;
+            if (!lichess.lobby.games.empty() && !lichess.game.active) {
+                lichess.lobby.open = true;
+                lichess.lobby.selection = 0;
             }
         }
         return;
@@ -552,16 +475,16 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         auto json = ok ? Json::parse(incoming.body) : std::nullopt;
         std::string url = json ? (*json)["url"].str() : "";
         if (!url.empty())
-            openUrl(lichess, url);
+            lichess.connection.openUrl(url);
         else
             showAlert("Lichess did not import the game: " + errorText(incoming));
         return;
     }
     if (!ok) {
-        if (tag == "move" && lichess.inGame) {
+        if (tag == "move" && lichess.game.active) {
             // The server rejected a move: rebuild from its state rather than guess.
-            lichessCloseStream("game");
-            lichessOpenStream("game", "GET", "/api/board/game/stream/" + lichess.gameId);
+            lichess.closeGameStream();
+            lichess.openGameStream();
         }
         showAlert("Lichess: " + errorText(incoming));
     }
@@ -572,7 +495,7 @@ void Application::handleLichessEvent(const Json &event) {
     if (type == "gameStart") {
         const Json &game = event["game"];
         std::string id = game["gameId"].str();
-        if (id.empty() || (lichess.inGame && id == lichess.gameId))
+        if (id.empty() || (lichess.game.active && id == lichess.game.id))
             return;
         const Json &opponent = game["opponent"];
         std::string name = opponent["ai"].integer()
@@ -582,76 +505,76 @@ void Application::handleLichessEvent(const Json &event) {
         // Games the Board API cannot play (for example bullet from the website) stay there.
         bool playable = !game["compat"].has("board") || game["compat"]["board"].boolean();
         if (!playable) {
-            for (auto &listed : lichess.games)
+            for (auto &listed : lichess.lobby.games)
                 if (listed.id == id)
                     listed.boardPlayable = false;
             bool known = false;
-            for (const auto &listed : lichess.games)
+            for (const auto &listed : lichess.lobby.games)
                 known |= listed.id == id;
             if (!known) {
-                LichessState::LobbyGame listed;
+                LichessLobby::Game listed;
                 listed.id = id;
                 listed.color = color;
                 listed.opponent = name;
                 listed.speed = game["speed"].str();
                 listed.boardPlayable = false;
-                lichess.games.push_back(listed);
+                lichess.lobby.games.push_back(listed);
             }
-            if (lichess.expectingGame) {
-                lichess.expectingGame = false;
+            if (lichess.lobby.expectingGame) {
+                lichess.lobby.expectingGame = false;
                 showAlert("This Lichess game cannot be played from here. Play it on lichess.org.");
             }
             return;
         }
-        if (lichess.expectingGame && !lichess.inGame) {
+        if (lichess.lobby.expectingGame && !lichess.game.active) {
             lichessJoinGame(id, color, name);
             return;
         }
         bool known = false;
-        for (auto &listed : lichess.games)
+        for (auto &listed : lichess.lobby.games)
             known |= listed.id == id;
         if (!known) {
-            LichessState::LobbyGame listed;
+            LichessLobby::Game listed;
             listed.id = id;
             listed.color = color;
             listed.opponent = name;
             listed.speed = game["speed"].str();
             listed.myTurn = game["isMyTurn"].boolean();
             listed.secondsLeft = game["secondsLeft"].integer(-1);
-            lichess.games.push_back(listed);
+            lichess.lobby.games.push_back(listed);
         }
-        if (!lichess.inGame && !lichess.lobbyOpen) {
-            lichess.lobbyOpen = true;
-            lichess.lobbySelection = 0;
+        if (!lichess.game.active && !lichess.lobby.open) {
+            lichess.lobby.open = true;
+            lichess.lobby.selection = 0;
         }
     } else if (type == "gameFinish") {
         std::string id = event["game"]["gameId"].str();
-        for (auto it = lichess.games.begin(); it != lichess.games.end(); ++it)
+        for (auto it = lichess.lobby.games.begin(); it != lichess.lobby.games.end(); ++it)
             if (it->id == id) {
-                lichess.games.erase(it);
+                lichess.lobby.games.erase(it);
                 break;
             }
     } else if (type == "challenge") {
         LichessChallenge challenge = parseChallenge(event["challenge"]);
         if (!challenge.incoming || challenge.id.empty())
             return;
-        for (const auto &queued : lichess.challenges)
+        for (const auto &queued : lichess.lobby.challenges)
             if (queued.id == challenge.id)
                 return;
-        lichess.challenges.push_back(challenge);
+        lichess.lobby.challenges.push_back(challenge);
         // Show it in the lobby, selected, unless a game is being played.
-        if (!lichess.inGame) {
-            lichess.lobbyOpen = true;
+        if (!lichess.game.active) {
+            lichess.lobby.open = true;
             auto rows = lobbyRows();
             for (size_t i = 0; i < rows.size(); ++i)
-                if (rows[i].challenge && lichess.challenges[rows[i].index].id == challenge.id)
-                    lichess.lobbySelection = int(i);
+                if (rows[i].challenge && lichess.lobby.challenges[rows[i].index].id == challenge.id)
+                    lichess.lobby.selection = int(i);
         }
     } else if (type == "challengeCanceled") {
         std::string id = event["challenge"]["id"].str();
-        for (auto it = lichess.challenges.begin(); it != lichess.challenges.end(); ++it)
+        for (auto it = lichess.lobby.challenges.begin(); it != lichess.lobby.challenges.end(); ++it)
             if (it->id == id) {
-                lichess.challenges.erase(it);
+                lichess.lobby.challenges.erase(it);
                 break;
             }
     }
@@ -659,29 +582,30 @@ void Application::handleLichessEvent(const Json &event) {
 
 void Application::lichessJoinGame(const std::string &id, const std::string &color,
                                   const std::string &opponent) {
-    lichess.gameId = id;
-    lichess.color = color;
-    lichess.opponent = opponent;
-    lichess.inGame = lichess.onlineSession = true;
-    lichess.expectingGame = lichess.challenging = false;
+    lichess.game.id = id;
+    lichess.game.color = color;
+    lichess.game.opponent = opponent;
+    lichess.game.active = lichess.game.onlineSession = true;
+    lichess.lobby.expectingGame = lichess.lobby.challenging = false;
     // The board turns to the player's side (the 3D board too with Rotate 3D Board Too).
     ui.rotateFlat = color == "black";
-    lichess.opponentOffersDraw = lichess.drawPrompted = lichess.opponentGone = false;
-    lichess.meta = LichessGameFull{};
-    lichess.state = LichessGameState{};
-    lichess.reconnectGameAt = 0;
+    lichess.game.opponentOffersDraw = lichess.game.drawPrompted = lichess.game.opponentGone = false;
+    lichess.game.meta = LichessGameFull{};
+    lichess.game.state = LichessGameState{};
+    lichess.game.reconnectAt = 0;
     animation.cancel();
     gameState.session.pending.reset();
-    gameState.session.pendingSent = gameState.session.promotionWalk = lichess.fastPending = false;
+    gameState.session.pendingSent = gameState.session.promotionWalk = lichess.game.fastPending =
+        false;
     gameState.session.promotion.clear();
     gameState.session.selected = -1;
-    if (lichess.seeking) {
-        lichessCloseStream("seek");
-        lichess.seeking = false;
+    if (lichess.lobby.seeking) {
+        lichess.connection.closeStream("seek");
+        lichess.lobby.seeking = false;
     }
-    lichessCloseStream("challenge");
-    lichess.lobbyOpen = false;
-    lichess.lobbyStatus.clear();
+    lichess.connection.closeStream("challenge");
+    lichess.lobby.open = false;
+    lichess.lobby.status.clear();
     // Leave local-only modes; the recovered engine stays silent from here on.
     computer.cancel();
     gameState.hint.reset();
@@ -691,43 +615,44 @@ void Application::lichessJoinGame(const std::string &id, const std::string &colo
         ui.flat = ui.previousFlat;
     }
     ui.textDialog.open = false;
-    lichessOpenStream("game", "GET", "/api/board/game/stream/" + id);
+    lichess.openGameStream();
 }
 
 void Application::handleLichessGameLine(const Json &event) {
-    if (!lichess.inGame)
+    if (!lichess.game.active)
         return;
     const std::string type = event["type"].str();
     if (type == "gameFull") {
-        if (event["id"].str() != lichess.gameId)
+        if (event["id"].str() != lichess.game.id)
             return;
-        lichess.gameReady = false;
-        lichess.meta = parseGameFull(event);
-        lichess.state = lichess.meta.state;
-        lichess.speed = lichess.meta.speed;
-        const auto &other = lichess.color == "white" ? lichess.meta.black : lichess.meta.white;
-        lichess.opponent = other.name;
-        lichess.stateAt = SDL_GetTicks();
+        lichess.game.ready = false;
+        lichess.game.meta = parseGameFull(event);
+        lichess.game.state = lichess.game.meta.state;
+        lichess.game.speed = lichess.game.meta.speed;
+        const auto &other =
+            lichess.game.color == "white" ? lichess.game.meta.black : lichess.game.meta.white;
+        lichess.game.opponent = other.name;
+        lichess.game.stateAt = SDL_GetTicks();
         syncLichessGame(true);
-    } else if (type == "gameState" && lichess.gameReady) {
-        lichess.state = parseGameState(event);
-        lichess.stateAt = SDL_GetTicks();
+    } else if (type == "gameState" && lichess.game.ready) {
+        lichess.game.state = parseGameState(event);
+        lichess.game.stateAt = SDL_GetTicks();
         syncLichessGame(false);
     } else if (type == "opponentGone") {
-        lichess.opponentGone = event["gone"].boolean();
+        lichess.game.opponentGone = event["gone"].boolean();
     }
 }
 
 /* Bring the session to the server's move list. A single new move animates (if it is
  * the opponent's and the policy allows); anything else rebuilds without animation. */
 void Application::syncLichessGame(bool full) {
-    LichessLine line = buildLichessLine(lichess.meta.initialFen, lichess.state.moves);
+    LichessLine line = buildLichessLine(lichess.game.meta.initialFen, lichess.game.state.moves);
     if (!line.error.empty()) {
         if (full) {
             showAlert(line.error);
         } else {
-            lichessCloseStream("game");
-            lichessOpenStream("game", "GET", "/api/board/game/stream/" + lichess.gameId);
+            lichess.closeGameStream();
+            lichess.openGameStream();
         }
         return;
     }
@@ -743,11 +668,11 @@ void Application::syncLichessGame(bool full) {
                                   sizeof(recoveredCore::Position)) == 0;
     if (consistent && have + 1 == total) {
         const game::BCMove move = line.moves.back();
-        const bool ownMove = (games[have].position.side == 0) == (lichess.color == "white");
+        const bool ownMove = (games[have].position.side == 0) == (lichess.game.color == "white");
         auto style = ownMove ? LichessMoveAnimation::none
-                             : chooseLichessAnimation(lichess.policy, lichess.speed,
-                                                      lichess.meta.clockInitial > 0,
-                                                      lichessClock(lichess.color == "white"),
+                             : chooseLichessAnimation(lichess.policy, lichess.game.speed,
+                                                      lichess.game.meta.clockInitial > 0,
+                                                      lichessClock(lichess.game.color == "white"),
                                                       isCaptureIn(games[have], move));
         if (gameState.session.promotionWalk || !gameState.session.promotion.empty()) {
             gameState.session.promotion.clear();
@@ -762,7 +687,7 @@ void Application::syncLichessGame(bool full) {
                 sendMove(*gameState.session.pending, gameState.session.animationBefore.side);
             gameState.session.apply(move, true);
             gameState.session.pendingSent = true; // Opponent moves are never sent back.
-            lichess.fastPending = style == LichessMoveAnimation::fast;
+            lichess.game.fastPending = style == LichessMoveAnimation::fast;
         }
     } else if (!consistent || have != total) {
         animation.cancel();
@@ -771,73 +696,78 @@ void Application::syncLichessGame(bool full) {
         for (const auto &move : line.moves)
             gameState.session.apply(move, false);
     }
-    lichess.gameReady = true;
+    lichess.game.ready = true;
     gameState.session.bookEligible = false;
     gameState.session.computerRequested = false;
 
-    bool offer = lichess.color == "white" ? lichess.state.bdraw : lichess.state.wdraw;
-    lichess.opponentOffersDraw = offer;
+    bool offer =
+        lichess.game.color == "white" ? lichess.game.state.bdraw : lichess.game.state.wdraw;
+    lichess.game.opponentOffersDraw = offer;
     if (!offer)
-        lichess.drawPrompted = false;
-    if (lichessGameOver(lichess.state.status)) {
-        if (lichess.inGame) {
-            lichess.inGame = false;
-            lichessCloseStream("game");
+        lichess.game.drawPrompted = false;
+    if (lichessGameOver(lichess.game.state.status)) {
+        if (lichess.game.active) {
+            lichess.game.active = false;
+            lichess.closeGameStream();
             gameState.session.endingAnnounced = true;
-            gameState.session.recordedResult = lichessPgnResult(lichess.state);
-            showAlert(lichessEndMessage(lichess.state, lichess.color, lichess.opponent));
+            gameState.session.recordedResult = lichessPgnResult(lichess.game.state);
+            showAlert(
+                lichessEndMessage(lichess.game.state, lichess.game.color, lichess.game.opponent));
         }
         return;
     }
-    if (offer && !lichess.drawPrompted && !ui.alertId) {
-        lichess.drawPrompted = true;
+    if (offer && !lichess.game.drawPrompted && !ui.alertId) {
+        lichess.game.drawPrompted = true;
         ui.dialogButton.cancel();
         ui.alertId = 402;
-        ui.message = lichess.opponent + " offers a draw. Accept?";
+        ui.message = lichess.game.opponent + " offers a draw. Accept?";
         ui.confirmAction = kConfirmAcceptDraw;
     }
 }
 
 void Application::lichessDismissAlert(int command, int item) {
     if (command == kConfirmAcceptChallenge) {
-        std::string id = lichess.promptedChallenge;
-        lichess.promptedChallenge.clear();
-        if (!lichess.challenges.empty() && lichess.challenges.front().id == id)
-            lichess.challenges.pop_front();
+        std::string id = lichess.lobby.promptedChallenge;
+        lichess.lobby.promptedChallenge.clear();
+        if (!lichess.lobby.challenges.empty() && lichess.lobby.challenges.front().id == id)
+            lichess.lobby.challenges.pop_front();
         if (id.empty())
             return;
         if (item == 1) {
-            lichess.expectingGame = true;
-            lichessRequest("accept", "POST", "/api/challenge/" + id + "/accept");
+            lichess.lobby.expectingGame = true;
+            lichess.connection.request("accept", "POST", "/api/challenge/" + id + "/accept");
         } else
-            lichessRequest("decline", "POST", "/api/challenge/" + id + "/decline",
-                           "reason=generic");
-    } else if (command == kConfirmAcceptDraw && lichess.inGame && lichess.gameReady) {
-        lichessRequest("draw", "POST",
-                       "/api/board/game/" + lichess.gameId + "/draw/" + (item == 1 ? "yes" : "no"));
-    } else if (command == kConfirmResign && item == 1 && lichess.inGame && lichess.gameReady) {
-        bool abort = splitUciMoves(lichess.state.moves).size() < 2;
-        lichessRequest(abort ? "abort" : "resign", "POST",
-                       "/api/board/game/" + lichess.gameId + (abort ? "/abort" : "/resign"));
+            lichess.connection.request("decline", "POST", "/api/challenge/" + id + "/decline",
+                                       "reason=generic");
+    } else if (command == kConfirmAcceptDraw && lichess.game.active && lichess.game.ready) {
+        lichess.connection.request("draw", "POST",
+                                   "/api/board/game/" + lichess.game.id + "/draw/" +
+                                       (item == 1 ? "yes" : "no"));
+    } else if (command == kConfirmResign && item == 1 && lichess.game.active &&
+               lichess.game.ready) {
+        bool abort = splitUciMoves(lichess.game.state.moves).size() < 2;
+        lichess.connection.request(abort ? "abort" : "resign", "POST",
+                                   "/api/board/game/" + lichess.game.id +
+                                       (abort ? "/abort" : "/resign"));
     }
 }
 
 // ---------------------------------------------------------------- play
 
 bool Application::lichessOwnTurn() const {
-    return lichess.inGame && lichess.gameReady &&
-           (gameState.session.game.position.side == 0) == (lichess.color == "white");
+    return lichess.game.active && lichess.game.ready &&
+           (gameState.session.game.position.side == 0) == (lichess.game.color == "white");
 }
 
 /* Remaining time from the last server state, counting down for the side to move once
  * both players have moved (Lichess starts the clocks then). */
 long long Application::lichessClock(bool white) const {
-    long long millis = white ? lichess.state.wtime : lichess.state.btime;
-    bool running = lichess.inGame && lichess.state.status == "started" &&
-                   splitUciMoves(lichess.state.moves).size() >= 2 &&
+    long long millis = white ? lichess.game.state.wtime : lichess.game.state.btime;
+    bool running = lichess.game.active && lichess.game.state.status == "started" &&
+                   splitUciMoves(lichess.game.state.moves).size() >= 2 &&
                    (gameState.session.game.position.side == 0) == white;
     if (running)
-        millis -= (long long)(SDL_GetTicks() - lichess.stateAt);
+        millis -= (long long)(SDL_GetTicks() - lichess.game.stateAt);
     return millis < 0 ? 0 : millis;
 }
 
@@ -850,7 +780,7 @@ void Application::finishLichessAnimation() {
     animation.cancel();
     gameState.session.pending.reset();
     gameState.session.pendingSent = false;
-    lichess.fastPending = false;
+    lichess.game.fastPending = false;
     animation.minimumSpeed = 1;
 }
 
@@ -858,7 +788,7 @@ void Application::renderLichessClocks() {
     const int textY = chicago_available ? 1 : 6;
     int right = viewWidth() - 8;
     const int available = right - menuHeadingX(kLichessMenu) - systemTextWidth("Lichess") - 6;
-    if (lichess.inGame && lichess.meta.clockInitial <= 0) {
+    if (lichess.game.active && lichess.game.meta.clockInitial <= 0) {
         const char *text = lichessOwnTurn() ? "Your move" : "Waiting for opponent";
         if (systemTextWidth(text) > available && !lichessOwnTurn())
             text = "Their move";
@@ -866,7 +796,7 @@ void Application::renderLichessClocks() {
         drawSystemText(rendererPtr, right - systemTextWidth(text), textY, text);
         return;
     }
-    if (!lichess.onlineSession || lichess.meta.clockInitial <= 0)
+    if (!lichess.game.onlineSession || lichess.game.meta.clockInitial <= 0)
         return;
     const std::string whiteClock = formatLichessClock(lichessClock(true));
     const std::string blackClock = formatLichessClock(lichessClock(false));
@@ -878,7 +808,7 @@ void Application::renderLichessClocks() {
         text += white ? whiteClock : blackClock;
         int width = systemTextWidth(text);
         int left = right - width;
-        bool active = lichess.inGame && (gameState.session.game.position.side == 0) == white;
+        bool active = lichess.game.active && (gameState.session.game.position.side == 0) == white;
         if (active) {
             setGrayscale(rendererPtr, 0);
             drawRectangle(rendererPtr, left - 3, 1, width + 6, 17);
@@ -989,12 +919,12 @@ void Application::acceptLichessPrompt() {
 /* Stop following the online game without resigning: it continues on Lichess (with the
  * player's clock running) and can be reopened from the lobby. */
 void Application::lichessLeaveGame() {
-    if (!lichess.inGame)
+    if (!lichess.game.active)
         return;
-    lichessCloseStream("game");
+    lichess.closeGameStream();
     finishLichessAnimation();
-    lichess.inGame = lichess.onlineSession = false;
-    lichess.reconnectGameAt = 0;
+    lichess.game.active = lichess.game.onlineSession = false;
+    lichess.game.reconnectAt = 0;
     gameState.session.computerRequested = false;
     showAlert("The game continues on Lichess and your clock keeps running. Reopen it with "
               "Lichess > Games...");
@@ -1009,26 +939,26 @@ namespace {
 
 std::vector<Application::LobbyRow> Application::lobbyRows() const {
     std::vector<LobbyRow> rows;
-    for (size_t i = 0; i < lichess.challenges.size(); ++i)
+    for (size_t i = 0; i < lichess.lobby.challenges.size(); ++i)
         rows.push_back({true, i});
-    for (size_t i = 0; i < lichess.games.size(); ++i)
+    for (size_t i = 0; i < lichess.lobby.games.size(); ++i)
         rows.push_back({false, i});
     return rows;
 }
 
 std::string Application::lobbyRowText(const LobbyRow &row) const {
     if (row.challenge) {
-        const auto &c = lichess.challenges[row.index];
+        const auto &c = lichess.lobby.challenges[row.index];
         return "Challenge from " + c.challenger + ": " + c.timeControl +
                (c.rated ? " rated" : " casual");
     }
-    const auto &g = lichess.games[row.index];
-    std::string text = (lichess.inGame && g.id == lichess.gameId ? "> " : "") + g.opponent + " - " +
-                       g.speed + " - " + (g.myTurn ? "your move" : "their move");
+    const auto &g = lichess.lobby.games[row.index];
+    std::string text = (lichess.game.active && g.id == lichess.game.id ? "> " : "") + g.opponent +
+                       " - " + g.speed + " - " + (g.myTurn ? "your move" : "their move");
     if (g.secondsLeft >= 0 && g.speed != "correspondence")
         text += " - " + formatLichessClock(g.secondsLeft * 1000);
     if (!g.boardPlayable)
-        text += lichess.testServer.empty() ? " - on lichess.org" : " - on test server";
+        text += lichess.connection.usesTestServer() ? " - on test server" : " - on lichess.org";
     return text;
 }
 
@@ -1063,29 +993,29 @@ const char *Application::lobbyButtonLabel(int button) const {
     std::string &label = labels[button];
     auto rows = lobbyRows();
     const LobbyRow *row =
-        lichess.lobbySelection >= 0 && size_t(lichess.lobbySelection) < rows.size()
-            ? &rows[size_t(lichess.lobbySelection)]
+        lichess.lobby.selection >= 0 && size_t(lichess.lobby.selection) < rows.size()
+            ? &rows[size_t(lichess.lobby.selection)]
             : nullptr;
     switch (button) {
     case kLobbyOpen:
-        label = row && row->challenge                             ? "Accept"
-                : row && !lichess.games[row->index].boardPlayable ? "In Browser"
-                                                                  : "Open";
+        label = row && row->challenge                                   ? "Accept"
+                : row && !lichess.lobby.games[row->index].boardPlayable ? "In Browser"
+                                                                        : "Open";
         break;
     case kLobbyDecline:
         label = "Decline";
         break;
     case kLobbyTime:
-        label = std::string("Time: ") + lichessTimeControls()[lichess.timeControl].label;
+        label = std::string("Time: ") + lichessTimeControls()[lichess.lobby.timeControl].label;
         break;
     case kLobbyPlayAi:
         label = "Play AI";
         break;
     case kLobbyChallenge:
-        label = lichess.challenging ? "Cancel Ch." : "Challenge...";
+        label = lichess.lobby.challenging ? "Cancel Ch." : "Challenge...";
         break;
     case kLobbySeek:
-        label = lichess.seeking ? "Cancel Search" : "Find Opponent";
+        label = lichess.lobby.seeking ? "Cancel Search" : "Find Opponent";
         break;
     default:
         label = "Close";
@@ -1095,12 +1025,12 @@ const char *Application::lobbyButtonLabel(int button) const {
 
 bool Application::lobbyButtonEnabled(int button) const {
     auto rows = lobbyRows();
-    bool selected = lichess.lobbySelection >= 0 && size_t(lichess.lobbySelection) < rows.size();
+    bool selected = lichess.lobby.selection >= 0 && size_t(lichess.lobby.selection) < rows.size();
     switch (button) {
     case kLobbyOpen:
         return selected;
     case kLobbyDecline:
-        return selected && rows[size_t(lichess.lobbySelection)].challenge;
+        return selected && rows[size_t(lichess.lobby.selection)].challenge;
     case kLobbyTime:
         return lichessItemEnabled(kLichessTime);
     case kLobbyPlayAi:
@@ -1115,12 +1045,12 @@ bool Application::lobbyButtonEnabled(int button) const {
 }
 
 void Application::openLichessLobby() {
-    if (!lichess.lobbyOpen) {
-        lichess.lobbyOpen = true;
-        lichess.lobbySelection = 0;
-        lichess.lobbyStatus.clear();
+    if (!lichess.lobby.open) {
+        lichess.lobby.open = true;
+        lichess.lobby.selection = 0;
+        lichess.lobby.status.clear();
     }
-    lichessRequest("playing", "GET", "/api/account/playing?nb=50");
+    lichess.connection.request("playing", "GET", "/api/account/playing?nb=50");
 }
 
 void Application::renderLichessLobby() {
@@ -1134,7 +1064,8 @@ void Application::renderLichessLobby() {
     drawRectangle(rendererPtr, box.x + 4, box.y + 4, box.w - 8, box.h - 8, false);
     const int offset = chicago_available ? 0 : 4;
     std::string title =
-        "Lichess games" + (lichess.username.empty() ? std::string() : " - " + lichess.username);
+        "Lichess games" +
+        (lichess.connection.username.empty() ? std::string() : " - " + lichess.connection.username);
     drawSystemText(rendererPtr, box.x + 14, box.y + 10 + offset, title.c_str());
 
     // The list: challenges first, then games (most urgent first, as Lichess sends them).
@@ -1144,10 +1075,10 @@ void Application::renderLichessLobby() {
     if (rows.empty())
         drawSystemText(rendererPtr, list.x + 6, list.y + 2 + offset,
                        "No games in progress. Start one below.");
-    int first = std::max(0, lichess.lobbySelection - (kLobbyRows - 1));
+    int first = std::max(0, lichess.lobby.selection - (kLobbyRows - 1));
     for (int i = first; i < int(rows.size()) && i < first + kLobbyRows; ++i) {
         int y = list.y + 2 + (i - first) * kRowHeight;
-        bool selected = i == lichess.lobbySelection;
+        bool selected = i == lichess.lobby.selection;
         if (selected) {
             setGrayscale(rendererPtr, 0);
             drawRectangle(rendererPtr, list.x + 2, y, list.w - 4, kRowHeight);
@@ -1159,17 +1090,18 @@ void Application::renderLichessLobby() {
         drawSystemText(rendererPtr, list.x + 6, y + offset, text.c_str());
     }
     setGrayscale(rendererPtr, 0);
-    std::string status = !lichess.lobbyStatus.empty() ? lichess.lobbyStatus
-                         : lichess.seeking            ? "Searching for an opponent..."
-                         : lichess.challenging ? "Waiting for your challenge to be answered..."
-                         : lichess.inGame ? "Leave or finish the current game to start another."
-                                          : "";
+    std::string status =
+        !lichess.lobby.status.empty() ? lichess.lobby.status
+        : lichess.lobby.seeking       ? "Searching for an opponent..."
+        : lichess.lobby.challenging   ? "Waiting for your challenge to be answered..."
+        : lichess.game.active         ? "Leave or finish the current game to start another."
+                                      : "";
     drawSystemText(rendererPtr, box.x + 14, box.y + 170 + offset, status.c_str());
 
     for (int button = 0; button < kLobbyButtonCount; ++button) {
         SDL_Rect r = lobbyButtonRect(button);
         bool enabled = lobbyButtonEnabled(button);
-        bool pressed = lichess.lobbyPressed == button;
+        bool pressed = lichess.lobby.pressed == button;
         setGrayscale(rendererPtr, 0);
         if (pressed)
             drawRectangle(rendererPtr, r.x, r.y, r.w, r.h);
@@ -1192,29 +1124,29 @@ void Application::lichessLobbyPress(int x, int y) {
     SDL_Rect list{box.x + 14, box.y + 32, box.w - 28, kLobbyRows * kRowHeight + 4};
     if (inside(list, x, y)) {
         auto rows = lobbyRows();
-        int first = std::max(0, lichess.lobbySelection - (kLobbyRows - 1));
+        int first = std::max(0, lichess.lobby.selection - (kLobbyRows - 1));
         int row = first + (y - list.y - 2) / kRowHeight;
         if (row < 0 || row >= int(rows.size()))
             return;
         Uint64 now = SDL_GetTicks();
-        bool twice = row == lichess.lobbyClickRow && now - lichess.lobbyClickAt < kDoubleClick;
-        lichess.lobbySelection = row;
-        lichess.lobbyClickRow = row;
-        lichess.lobbyClickAt = now;
+        bool twice = row == lichess.lobby.clickRow && now - lichess.lobby.clickAt < kDoubleClick;
+        lichess.lobby.selection = row;
+        lichess.lobby.clickRow = row;
+        lichess.lobby.clickAt = now;
         if (twice) {
-            lichess.lobbyClickRow = -1;
+            lichess.lobby.clickRow = -1;
             lichessLobbyAction(kLobbyOpen);
         }
         return;
     }
     for (int button = 0; button < kLobbyButtonCount; ++button)
         if (inside(lobbyButtonRect(button), x, y) && lobbyButtonEnabled(button))
-            lichess.lobbyPressed = button;
+            lichess.lobby.pressed = button;
 }
 
 void Application::lichessLobbyRelease(int x, int y) {
-    int button = lichess.lobbyPressed;
-    lichess.lobbyPressed = -1;
+    int button = lichess.lobby.pressed;
+    lichess.lobby.pressed = -1;
     SDL_Rect r = button >= 0 ? lobbyButtonRect(button) : SDL_Rect{};
     if (button >= 0 && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
         lichessLobbyAction(button);
@@ -1222,10 +1154,10 @@ void Application::lichessLobbyRelease(int x, int y) {
 
 void Application::lichessLobbyKey(SDL_Keycode key) {
     int count = int(lobbyRows().size());
-    if (key == SDLK_UP && lichess.lobbySelection > 0)
-        --lichess.lobbySelection;
-    else if (key == SDLK_DOWN && lichess.lobbySelection + 1 < count)
-        ++lichess.lobbySelection;
+    if (key == SDLK_UP && lichess.lobby.selection > 0)
+        --lichess.lobby.selection;
+    else if (key == SDLK_DOWN && lichess.lobby.selection + 1 < count)
+        ++lichess.lobby.selection;
     else if (key == SDLK_RETURN || key == SDLK_KP_ENTER)
         lichessLobbyAction(kLobbyOpen);
     else if (key == SDLK_ESCAPE)
@@ -1237,52 +1169,53 @@ void Application::lichessLobbyAction(int button) {
         return;
     auto rows = lobbyRows();
     const bool selected =
-        lichess.lobbySelection >= 0 && size_t(lichess.lobbySelection) < rows.size();
+        lichess.lobby.selection >= 0 && size_t(lichess.lobby.selection) < rows.size();
     switch (button) {
     case kLobbyOpen: {
         if (!selected)
             return;
-        LobbyRow row = rows[size_t(lichess.lobbySelection)];
+        LobbyRow row = rows[size_t(lichess.lobby.selection)];
         if (row.challenge) {
-            std::string id = lichess.challenges[row.index].id;
-            lichess.challenges.erase(lichess.challenges.begin() + long(row.index));
-            lichess.expectingGame = true;
-            lichess.lobbyStatus = "Starting the game...";
-            lichessRequest("accept", "POST", "/api/challenge/" + id + "/accept");
+            std::string id = lichess.lobby.challenges[row.index].id;
+            lichess.lobby.challenges.erase(lichess.lobby.challenges.begin() + long(row.index));
+            lichess.lobby.expectingGame = true;
+            lichess.lobby.status = "Starting the game...";
+            lichess.connection.request("accept", "POST", "/api/challenge/" + id + "/accept");
             return;
         }
-        LichessState::LobbyGame game = lichess.games[row.index];
+        LichessLobby::Game game = lichess.lobby.games[row.index];
         if (!game.boardPlayable) {
-            openUrl(lichess, std::string(lichess.baseUrl()) + "/" + game.id);
+            lichess.connection.openUrl(std::string(lichess.connection.baseUrl()) + "/" + game.id);
             return;
         }
-        if (lichess.inGame && game.id == lichess.gameId) {
-            lichess.lobbyOpen = false;
+        if (lichess.game.active && game.id == lichess.game.id) {
+            lichess.lobby.open = false;
             return;
         }
-        if (lichess.inGame) {
+        if (lichess.game.active) {
             // Switching games: stop following the current one quietly.
-            lichessCloseStream("game");
+            lichess.closeGameStream();
             finishLichessAnimation();
-            lichess.inGame = false;
+            lichess.game.active = false;
         }
         lichessJoinGame(game.id, game.color, game.opponent);
         return;
     }
     case kLobbyDecline: {
-        LobbyRow row = rows[size_t(lichess.lobbySelection)];
-        std::string id = lichess.challenges[row.index].id;
-        lichess.challenges.erase(lichess.challenges.begin() + long(row.index));
-        lichess.lobbySelection =
-            std::max(0, std::min(lichess.lobbySelection, int(rows.size()) - 2));
-        lichessRequest("decline", "POST", "/api/challenge/" + id + "/decline", "reason=generic");
+        LobbyRow row = rows[size_t(lichess.lobby.selection)];
+        std::string id = lichess.lobby.challenges[row.index].id;
+        lichess.lobby.challenges.erase(lichess.lobby.challenges.begin() + long(row.index));
+        lichess.lobby.selection =
+            std::max(0, std::min(lichess.lobby.selection, int(rows.size()) - 2));
+        lichess.connection.request("decline", "POST", "/api/challenge/" + id + "/decline",
+                                   "reason=generic");
         return;
     }
     case kLobbyTime:
         lichessMenuAction(kLichessTime);
         return;
     case kLobbyPlayAi:
-        lichess.lobbyStatus = "Starting a game against the Lichess AI...";
+        lichess.lobby.status = "Starting a game against the Lichess AI...";
         lichessMenuAction(kLichessPlayAi);
         return;
     case kLobbyChallenge:
@@ -1292,8 +1225,8 @@ void Application::lichessLobbyAction(int button) {
         lichessMenuAction(kLichessSeek);
         return;
     default:
-        lichess.lobbyOpen = false;
-        lichess.lobbyStatus.clear();
+        lichess.lobby.open = false;
+        lichess.lobby.status.clear();
         return;
     }
 }

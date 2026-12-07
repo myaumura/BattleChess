@@ -8,68 +8,13 @@
 #include "ui/UIState.h"
 #include "drawing/AnimationHost.h"
 #include "features/idle/IdleAnimator.h"
-#include "features/lichess/LichessProtocol.h"
+#include "features/lichess/LichessState.h"
 #include "management/ComputerPlayer.h"
 #include "management/ModemHost.h"
+#include "native/SavedGame.h"
 #include "original.hpp"
 #include <array>
-#include <deque>
 #include <exception>
-#include <memory>
-#include <unordered_map>
-
-class LichessClient;
-struct LichessMessage;
-
-/* Native Lichess session state (ApplicationLichess.cpp); no original counterpart.
- * The SDL thread owns all of it; the client only moves bytes. */
-struct LichessState {
-#ifdef BC_HAVE_LICHESS
-    std::unique_ptr<LichessClient> client;
-#endif
-    bool offline = false;            // Smoke checks record requests instead of sending them.
-    std::vector<std::string> outbox; // Recorded requests in offline mode.
-    std::string testServer;
-    std::string token, username;
-    bool tokenFromPrompt = false, connecting = false, connected = false;
-    Uint64 reconnectEventsAt = 0, reconnectGameAt = 0;
-    Uint64 nextStreamGeneration = 0;
-    std::unordered_map<std::string, Uint64> streamGenerations;
-    // The current or last online game.
-    std::string gameId, color, opponent, speed;
-    bool inGame = false, gameReady = false, onlineSession = false, seeking = false;
-    LichessGameFull meta;
-    LichessGameState state;
-    Uint64 stateAt = 0;
-    bool opponentOffersDraw = false, drawPrompted = false, opponentGone = false;
-    size_t timeControl = 0;
-    LichessAnimationPolicy policy = LichessAnimationPolicy::automatic;
-    bool fastPending = false; // The pending animation is an online Fast one.
-    // A game we asked for (AI, challenge, seek, accepted challenge) opens directly; games
-    // already running on the account are offered for resuming instead of taking over.
-    bool expectingGame = false, challenging = false;
-
-    // Games in progress on the account (GET /api/account/playing and the event stream).
-    struct LobbyGame {
-        std::string id, color, opponent, speed;
-        bool myTurn = false, boardPlayable = true;
-        long long secondsLeft = -1;
-    };
-
-    std::vector<LobbyGame> games;
-    // The lobby: a modal list of running games and incoming challenges.
-    bool lobbyOpen = false, lobbyOnConnect = false;
-    int lobbySelection = 0, lobbyPressed = -1, lobbyClickRow = -1;
-    Uint64 lobbyClickAt = 0;
-    std::string lobbyStatus;
-    std::deque<LichessChallenge> challenges;
-    std::string promptedChallenge;
-    explicit LichessState(const char *testServer = nullptr);
-    ~LichessState();
-    LichessState &operator=(LichessState &&) noexcept;
-    const char *baseUrl() const;
-    bool usesKeychain() const;
-};
 
 struct ApplicationOptions {
     fs::path data, screenshotPath;
@@ -98,6 +43,7 @@ class Application {
     GameTextures &textures;
     AnimationHost &animation;
     GameState gameState;
+    SavedGame savedGame;
     ComputerPlayer computer;
     ModemHost modem;
     Cursor blockedCursor, thinkingCursor, checkedCursor;
@@ -268,16 +214,11 @@ class Application {
     void captureScreenshot();
 
     // Lichess online play (ApplicationLichess.cpp).
-    bool lichessAvailable() const;
     bool lichessMenuVisible() const;
     const char *lichessMenuLabel(int item) const;
     bool lichessItemEnabled(int item) const;
     void lichessMenuAction(int item);
-    void lichessRequest(const std::string &tag, const std::string &method, const std::string &path,
-                        const std::string &form = "");
-    void lichessOpenStream(const std::string &name, const std::string &method,
-                           const std::string &path, const std::string &form = "");
-    void lichessCloseStream(const std::string &name);
+    bool sendLichessMove(game::BCMove move, unsigned movingSide);
     void lichessConnect(const std::string &token, bool fromPrompt);
     void lichessDisconnect();
     void lichessJoinGame(const std::string &id, const std::string &color,

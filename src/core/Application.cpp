@@ -113,7 +113,7 @@ Application::Application(const ApplicationOptions &options, SDL_Window *window,
     fileEvent = registerFileDialogEvent();
     require(SDL_SetRenderLogicalPresentation(rendererPtr, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED),
             "Use application canvas");
-    lichess.offline = options.smoke;
+    lichess.connection.offline = options.smoke;
     // Fades redraw the whole window, so a zoomed 3D board and the panel stay in place.
     animation.presentFrame = [this] { render(false); };
     ui.rotate3D = options.rotate3D;
@@ -160,10 +160,10 @@ void Application::requestQuit() {
 bool Application::idleAllowed() const {
     const auto &session = gameState.session;
     // Idle clips are positioned for the White-side perspective.
-    return !ui.flat && !rotated3D() && !ui.editing && !lichess.inGame && !animation.busy() && !session.pending &&
-           !session.promotionWalk && !session.mateAnimationDone && session.promotion.empty() &&
-           ui.menu < 0 && !ui.alertId && !ui.textDialog.open && !ui.fileWaiting &&
-           !computer.busy() && !modem.busy() &&
+    return !ui.flat && !rotated3D() && !ui.editing && !lichess.game.active && !animation.busy() &&
+           !session.pending && !session.promotionWalk && !session.mateAnimationDone &&
+           session.promotion.empty() && ui.menu < 0 && !ui.alertId && !ui.textDialog.open &&
+           !ui.fileWaiting && !computer.busy() && !modem.busy() &&
            playerForSide(gameState.settings, session.game.position.side) == 0 &&
            adjudication::adjudicate(session.game) == adjudication::Outcome::ongoing;
 }
@@ -178,8 +178,8 @@ void Application::updateAutoRotate() {
         gameState.session.promotionWalk)
         return;
     bool black;
-    if (lichess.inGame)
-        black = lichess.color == "black";
+    if (lichess.game.active)
+        black = lichess.game.color == "black";
     else if (gameState.settings.whitePlayer == 0 && gameState.settings.blackPlayer == 0)
         black = gameState.session.game.position.side != 0;
     else

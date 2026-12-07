@@ -3,6 +3,7 @@
 #include "Adjudication.h"
 #include "Presentation.h"
 #include <algorithm>
+#include <memory>
 
 /* Native SDL dispatcher; consume events on the host thread in their original order. */
 void Application::handleEvent(const SDL_Event &e) {
@@ -64,7 +65,7 @@ void Application::handleEvent(const SDL_Event &e) {
             gifSidePromptKey(e.key.key);
         return;
     }
-    if (e.type == SDL_EVENT_KEY_DOWN && lichess.lobbyOpen && !ui.alertId) {
+    if (e.type == SDL_EVENT_KEY_DOWN && lichess.lobby.open && !ui.alertId) {
         lichessLobbyKey(e.key.key);
         return;
     }
@@ -121,7 +122,7 @@ void Application::handlePointerRelease(int x, int y) {
         lichessPromptRelease(x, y);
         return;
     }
-    if (lichess.lobbyOpen && !ui.alertId && !ui.textDialog.open) {
+    if (lichess.lobby.open && !ui.alertId && !ui.textDialog.open) {
         lichessLobbyRelease(x, y);
         return;
     }
@@ -211,7 +212,7 @@ void Application::handlePointerPress(int x, int y) {
         return;
     }
     // Online: a click never waits for an animation; it finishes it and carries on.
-    if (lichess.inGame && !ui.alertId && !ui.textDialog.open &&
+    if (lichess.game.active && !ui.alertId && !ui.textDialog.open &&
         (animation.busy() || (gameState.session.pending && !gameState.session.promotionWalk)))
         finishLichessAnimation();
     if (ui.textDialog.open) {
@@ -237,7 +238,7 @@ void Application::handlePointerPress(int x, int y) {
         ui.dialogButton.press(*d, x, y);
         return;
     }
-    if (lichess.lobbyOpen) {
+    if (lichess.lobby.open) {
         lichessLobbyPress(x, y);
         return;
     }
@@ -292,10 +293,10 @@ void Application::handlePointerPress(int x, int y) {
             showAlert(error);
         return;
     }
-    if ((lichess.inGame && !lichessOwnTurn()) || gameState.session.endingAnnounced)
+    if ((lichess.game.active && !lichessOwnTurn()) || gameState.session.endingAnnounced)
         return;
     // READOPTI 0x5812 permits board input after history browsing, even on a Mac side.
-    if ((!lichess.inGame &&
+    if ((!lichess.game.active &&
          playerForSide(gameState.settings, gameState.session.game.position.side) == 2) ||
         computer.busy() ||
         (gameState.session.computerRequested &&
@@ -307,7 +308,7 @@ void Application::handlePointerPress(int x, int y) {
         return;
     unsigned previousSide = gameState.session.game.position.side;
     gameState.session.click(display);
-    if (gameState.session.game.position.side != previousSide && lichess.inGame) {
+    if (gameState.session.game.position.side != previousSide && lichess.game.active) {
         // The player's own online move follows the same animation policy, and is sent at
         // once when it does not animate.
         const game::BCMove move = *gameState.session.pending;
@@ -316,20 +317,20 @@ void Application::handlePointerPress(int x, int y) {
         bool capture =
             before.position.board[move.to].piece ||
             (before.position.board[move.from].piece == 6 && (move.from & 7) != (move.to & 7));
-        auto style =
-            chooseLichessAnimation(lichess.policy, lichess.speed, lichess.meta.clockInitial > 0,
-                                   lichessClock(lichess.color == "white"), capture);
+        auto style = chooseLichessAnimation(lichess.policy, lichess.game.speed,
+                                            lichess.game.meta.clockInitial > 0,
+                                            lichessClock(lichess.game.color == "white"), capture);
         if (style == LichessMoveAnimation::none) {
             sendMove(move, previousSide);
             gameState.session.pending.reset();
         } else {
-            lichess.fastPending = style == LichessMoveAnimation::fast;
+            lichess.game.fastPending = style == LichessMoveAnimation::fast;
         }
         return;
     }
     if (gameState.session.game.position.side != previousSide) {
         // Playing on after an online game makes it a local game again.
-        lichess.onlineSession = false;
+        lichess.game.onlineSession = false;
         gameState.session.computerRequested =
             playerForSide(gameState.settings, gameState.session.game.position.side) == 1;
     }

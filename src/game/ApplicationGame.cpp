@@ -30,29 +30,19 @@ void Application::resetGame() {
     animation.cancel();
     gameState.session = GameSession();
     gameState.session.computerRequested = gameState.settings.whitePlayer == 1;
-    gameState.saved = {};
-    gameState.currentFile.clear();
+    savedGame.reset();
     gameState.remotePromotion.clear();
     gameState.remotePromotionPiece = 0;
     modem.clearEnded();
-    lichess.onlineSession = false;
+    lichess.game.onlineSession = false;
 }
 
 /* Native scheduling bridge to DOWALK (file offset 0xd3bc). Start each
  * committed move once, using its saved pre-move position. */
 /* DOWALK 0xd3bc / FUN0x7630 send to a modem opponent, never echo remote turns. */
 void Application::sendMove(game::BCMove move, unsigned movingSide) {
-    // Native Lichess: send the player's own move the moment it commits.
-    if (lichess.inGame) {
-        if (lichess.gameReady && (movingSide == 0) == (lichess.color == "white")) {
-            std::string uci = {char('a' + (move.from & 7)), char('1' + (move.from >> 4)),
-                               char('a' + (move.to & 7)), char('1' + (move.to >> 4))};
-            if (move.special && move.piece >= 2 && move.piece <= 5)
-                uci += "  qrbn"[move.piece];
-            lichessRequest("move", "POST", "/api/board/game/" + lichess.gameId + "/move/" + uci);
-        }
+    if (sendLichessMove(move, movingSide))
         return;
-    }
     if (modem.connected() &&
         (movingSide ? gameState.settings.whitePlayer : gameState.settings.blackPlayer) == 2 &&
         (movingSide ? gameState.settings.blackPlayer : gameState.settings.whitePlayer) != 2) {
@@ -72,8 +62,8 @@ void Application::syncAnimation() {
         if (modem.busy() || animation.busy())
             return;
         // Online Fast animations play at least at 2x; everything else at the chosen speed.
-        animation.minimumSpeed = lichess.fastPending ? 2 : 1;
-        lichess.fastPending = false;
+        animation.minimumSpeed = lichess.game.fastPending ? 2 : 1;
+        lichess.game.fastPending = false;
         animation.mirror3D = rotated3D();
         animation.begin(gameState.session.animationBefore, *gameState.session.pending, ui.flat);
         gameState.session.pending.reset();
@@ -113,7 +103,7 @@ void Application::finishTurn() {
             animation.begin(gameState.session.game.position, mate, ui.flat);
         } else if ((outcome == adjudication::Outcome::checkmate ||
                     outcome == adjudication::Outcome::stalemate) &&
-                   lichess.onlineSession) {
+                   lichess.game.onlineSession) {
             // Lichess declares the result; the original ending alert would reset the board.
             gameState.session.endingAnnounced = true;
         } else if (outcome == adjudication::Outcome::checkmate ||
@@ -131,7 +121,7 @@ void Application::finishTurn() {
  * and RETURNAN (0x5c38). Consume only complete results on the SDL thread. */
 void Application::updateComputer() {
     // Fair play: the recovered engine never moves or advises during a Lichess game.
-    if (lichess.inGame) {
+    if (lichess.game.active) {
         gameState.session.computerRequested = false;
         if (computer.busy())
             computer.cancel();

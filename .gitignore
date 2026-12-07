@@ -33,3 +33,4 @@ assets.hpp
 original.hpp
 bitmap_fonts.hpp
 animation_data.hpp
+.vscode

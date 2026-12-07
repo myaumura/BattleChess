@@ -97,10 +97,9 @@ void Application::dismissAlert(int item) {
 void Application::openFileDialog(FileOperation operation) {
     fs::path suggestion;
     if (operation == FileOperation::save) {
-        suggestion = gameState.currentFile;
+        suggestion = savedGame.path();
     } else if (operation == FileOperation::exportPgn || operation == FileOperation::exportGif) {
-        suggestion =
-            gameState.currentFile.empty() ? fs::path("Battle Chess") : gameState.currentFile;
+        suggestion = savedGame.path().empty() ? fs::path("Battle Chess") : savedGame.path();
         suggestion.replace_extension(operation == FileOperation::exportPgn ? ".pgn" : ".gif");
     }
     ui.fileWaiting = true;

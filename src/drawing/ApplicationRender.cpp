@@ -179,7 +179,7 @@ void Application::applyLayout(bool resizeWindow) {
  * pre-move position so both boards agree; afterwards show the committed position. */
 const recoveredCore::Position &Application::flatViewPosition() const {
     // Online the flat board shows the committed position while the 3D view animates.
-    if (lichess.inGame && !gameState.session.promotionWalk)
+    if (lichess.game.active && !gameState.session.promotionWalk)
         return gameState.session.game.position;
     if (animation.busy() || gameState.session.pending || gameState.session.promotionWalk)
         return gameState.session.animationBefore;
@@ -483,7 +483,7 @@ void Application::renderDialogs() {
                                    promotionPicture, &textures.promote),
                 "Promotion dialog");
     }
-    if (lichess.lobbyOpen)
+    if (lichess.lobby.open)
         renderLichessLobby();
     if (ui.textDialog.open && ui.textDialog.resourceId >= kTokenPrompt) {
         renderLichessPrompt();

@@ -48,7 +48,7 @@ const OriginalMenu &Application::menuResource(int index) {
 /* Native menu availability; no direct original entry point. Protect modal
  * transitions while allowing force/cancel commands during asynchronous search. */
 bool Application::menuItemEnabled(int m, int item) {
-    if (modem.busy() || ui.fileWaiting || ui.alertId || ui.textDialog.open || lichess.lobbyOpen ||
+    if (modem.busy() || ui.fileWaiting || ui.alertId || ui.textDialog.open || lichess.lobby.open ||
         animation.busy() || gameState.session.pending || !gameState.session.promotion.empty())
         return false;
     if (ui.editing)
@@ -57,19 +57,19 @@ bool Application::menuItemEnabled(int m, int item) {
         return lichessMenuVisible() && lichessItemEnabled(item);
     if (m == kActionsMenu)
         return item == kExportPgnItem ||
-               (!lichess.inGame &&
+               (!lichess.game.active &&
                 (item == kImportPgnItem || (item == kExportGifItem && !computer.busy())));
     if (m == kViewMenu) {
         const bool boardAid = item == kCoordinatesItem || item == kCapturedItem ||
                               (item == kRotateItem && !ui.autoRotate) || item == kAutoRotateItem ||
                               item == kRotate3DItem;
         return boardAid || item == kFullScreenItem ||
-               (item == kIdleAnimationsItem && !lichess.inGame) ||
+               (item == kIdleAnimationsItem && !lichess.game.active) ||
                ((item == kAnimationSpeedItem || item == kBothBoardsItem) &&
-                (lichess.inGame || !computer.busy()));
+                (lichess.game.active || !computer.busy()));
     }
     // Keep engine assistance and commands that change the position off during online play.
-    if (lichess.inGame)
+    if (lichess.game.active)
         return (m == 0 && item == 6) || (m == 2 && (item == 0 || (item == 1 && !ui.bothBoards))) ||
                (m == 4 && item == 0);
     if (computer.busy())
@@ -103,10 +103,10 @@ void Application::performMenuAction(int m, int item) {
         if (item == 1)
             openFileDialog(FileOperation::open);
         if (item == 2) {
-            if (gameState.currentFile.empty())
+            if (savedGame.path().empty())
                 openFileDialog(FileOperation::save);
             else
-                saveGame(gameState.currentFile);
+                saveGame(savedGame.path());
         }
         if (item == 3)
             openFileDialog(FileOperation::save);
@@ -254,7 +254,7 @@ void Application::performMenuAction(int m, int item) {
                 gameState.session.future.clear();
                 gameState.session.importedEnding.reset();
                 gameState.session.recordedResult.clear();
-                lichess.onlineSession = false;
+                lichess.game.onlineSession = false;
                 gameState.session.bookEligible = false;
                 gameState.session.computerRequested =
                     playerForSide(gameState.settings, gameState.session.game.position.side) == 1;

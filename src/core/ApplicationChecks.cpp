@@ -1020,11 +1020,11 @@ void Application::checkIdleAnimations() {
 void Application::checkLichess(const fs::path &directory) {
     auto fail = [](const std::string &what) { throw std::runtime_error("Lichess: " + what); };
     auto sent = [&](const std::string &request) {
-        return std::find(lichess.outbox.begin(), lichess.outbox.end(), request) !=
-               lichess.outbox.end();
+        return std::find(lichess.connection.outbox.begin(), lichess.connection.outbox.end(),
+                         request) != lichess.connection.outbox.end();
     };
     auto sentPrefix = [&](const std::string &prefix) {
-        return std::any_of(lichess.outbox.begin(), lichess.outbox.end(),
+        return std::any_of(lichess.connection.outbox.begin(), lichess.connection.outbox.end(),
                            [&](const std::string &r) { return r.rfind(prefix, 0) == 0; });
     };
     auto reply = [&](const std::string &tag, int status, const std::string &body) {
@@ -1038,7 +1038,8 @@ void Application::checkLichess(const fs::path &directory) {
         LichessMessage message;
         message.kind = LichessMessage::Kind::line;
         message.tag = stream;
-        message.streamGeneration = generation ? generation : lichess.streamGenerations.at(stream);
+        message.streamGeneration =
+            generation ? generation : lichess.connection.streamGeneration(stream);
         message.status = 200;
         message.body = body;
         handleLichessMessage(message);
@@ -1074,7 +1075,7 @@ void Application::checkLichess(const fs::path &directory) {
     gameState.settings.whitePlayer = 0;
     gameState.settings.blackPlayer = 1;
     gameState.settings.level = 2;
-    lichess.outbox.clear();
+    lichess.connection.outbox.clear();
 
     if (menuHeadingAt(ui.menuX[kLichessMenu] + 5, 6) != kLichessMenu)
         fail("menu missing from the Modem slot");
@@ -1095,10 +1096,10 @@ void Application::checkLichess(const fs::path &directory) {
         shot("lichess-token-prompt.png");
         acceptTextDialog();
     }
-    if (!sent("GET /api/account") || !lichess.connecting)
+    if (!sent("GET /api/account") || !lichess.connection.connecting)
         fail("account request");
     reply("account", 200, R"({"id":"tester","username":"Tester"})");
-    if (!lichess.connected || lichess.username != "Tester" ||
+    if (!lichess.connection.connected || lichess.connection.username != "Tester" ||
         !sent("STREAM events GET /api/stream/event"))
         fail("connection");
 
@@ -1115,8 +1116,8 @@ void Application::checkLichess(const fs::path &directory) {
         R"("isMyTurn":false,"lastMove":"","opponent":{"id":"g","username":"Speedy"},"perf":"bullet",)"
         R"("rated":true,"rating":1500,"secondsLeft":50,"source":"pool","speed":"bullet",)"
         R"("variant":{"key":"standard"}}]})");
-    if (!lichess.lobbyOpen || lichess.inGame || lobbyRows().size() != 2 ||
-        lichess.games[1].boardPlayable)
+    if (!lichess.lobby.open || lichess.game.active || lobbyRows().size() != 2 ||
+        lichess.lobby.games[1].boardPlayable)
         fail("lobby on connect");
     if (lobbyRowText(lobbyRows()[0]) != "Friend (1500) - correspondence - your move")
         fail("lobby row text");
@@ -1133,27 +1134,27 @@ void Application::checkLichess(const fs::path &directory) {
     if (std::string(lobbyButtonLabel(kLobbyOpen)) != "In Browser")
         fail("bullet game marked for the browser");
     lichessLobbyKey(SDLK_RETURN);
-    const std::string &opened = lichess.outbox.back();
+    const std::string &opened = lichess.connection.outbox.back();
     if (opened.rfind("OPEN ", 0) != 0 || opened.compare(opened.size() - 5, 5, "/web1") != 0)
         fail("bullet game opened in the browser");
     lichessLobbyKey(SDLK_ESCAPE);
-    if (lichess.lobbyOpen)
+    if (lichess.lobby.open)
         fail("Escape closes the lobby");
 
     // Games... reopens it; Open joins the selected game.
     performMenuAction(kLichessMenu, kLichessGames);
-    if (!lichess.lobbyOpen)
+    if (!lichess.lobby.open)
         fail("Games... opens the lobby");
-    lichess.lobbySelection = 0;
+    lichess.lobby.selection = 0;
     press(kLobbyOpen);
-    if (!lichess.inGame || lichess.color != "black" || lichess.lobbyOpen ||
+    if (!lichess.game.active || lichess.game.color != "black" || lichess.lobby.open ||
         !sent("STREAM game GET /api/board/game/stream/old1") || !ui.rotateFlat)
         fail("open a game from the lobby (as Black, 2D board rotated)");
 
     // Leave Game returns to a local board without resigning.
     performMenuAction(kLichessMenu, kLichessLeave);
-    if (lichess.inGame || ui.alertId != 406 || sentPrefix("POST /api/board/game/old1/resign") ||
-        !sent("CLOSE game"))
+    if (lichess.game.active || ui.alertId != 406 ||
+        sentPrefix("POST /api/board/game/old1/resign") || !sent("CLOSE game"))
         fail("leave game");
     dismissAlert(1);
     if (!menuItemEnabled(0, 0))
@@ -1161,17 +1162,15 @@ void Application::checkLichess(const fs::path &directory) {
 
     // A game Lichess refuses to stream is left and marked for the browser.
     lichessJoinGame("old1", "black", "Friend");
-    const Uint64 retiredGameStream = lichess.streamGenerations.at("game");
-    {
-        LichessMessage refused;
-        refused.kind = LichessMessage::Kind::closed;
-        refused.tag = "game";
-        refused.streamGeneration = retiredGameStream;
-        refused.status = 400;
-        refused.body = R"({"error":"This game cannot be played with the Board API."})";
-        handleLichessMessage(refused);
-    }
-    if (lichess.inGame || ui.alertId != 406 || lichess.games[0].boardPlayable)
+    const Uint64 retiredGameStream = lichess.connection.streamGeneration("game");
+    LichessMessage refused;
+    refused.kind = LichessMessage::Kind::closed;
+    refused.tag = "game";
+    refused.streamGeneration = retiredGameStream;
+    refused.status = 400;
+    refused.body = R"({"error":"This game cannot be played with the Board API."})";
+    handleLichessMessage(refused);
+    if (lichess.game.active || ui.alertId != 406 || lichess.lobby.games[0].boardPlayable)
         fail("refused game stream is left");
     dismissAlert(1);
     click(0x14); // e2: the board works again.
@@ -1188,17 +1187,17 @@ void Application::checkLichess(const fs::path &directory) {
     acceptTextDialog();
     if (!sent("STREAM challenge POST /api/challenge/friend_1 rated=false&clock.limit=600&"
               "clock.increment=0&color=white&keepAliveStream=true") ||
-        !lichess.challenging || ui.alertId != 406)
+        !lichess.lobby.challenging || ui.alertId != 406)
         fail("challenge sent");
     dismissAlert(1);
     if (std::string(lobbyButtonLabel(kLobbyChallenge)) != "Cancel Ch." ||
         lobbyButtonEnabled(kLobbyPlayAi))
         fail("pending challenge in the lobby");
     press(kLobbyChallenge);
-    if (lichess.challenging || lichess.expectingGame || !sent("CLOSE challenge"))
+    if (lichess.lobby.challenging || lichess.lobby.expectingGame || !sent("CLOSE challenge"))
         fail("challenge withdrawn");
     press(kLobbyClose);
-    if (lichess.lobbyOpen)
+    if (lichess.lobby.open)
         fail("Close button");
 
     // Analysis upload for a local game.
@@ -1214,7 +1213,7 @@ void Application::checkLichess(const fs::path &directory) {
     gameState.session = GameSession();
 
     // Play the AI as White (Settings: Human White, Mac Black), level from the Level menu.
-    lichess.timeControl = 0;
+    lichess.lobby.timeControl = 0;
     performMenuAction(kLichessMenu, kLichessPlayAi);
     if (!sent("POST /api/challenge/ai level=2&clock.limit=600&clock.increment=0&color=white"))
         fail("AI challenge request");
@@ -1222,7 +1221,7 @@ void Application::checkLichess(const fs::path &directory) {
         fail("join fixture: pending local move");
     line("events", R"({"type":"gameStart","game":{"gameId":"g1","fullId":"g1xxxx","color":"white",)"
                    R"("opponent":{"id":null,"username":"AI","ai":2}}})");
-    if (!lichess.inGame || !sent("STREAM game GET /api/board/game/stream/g1"))
+    if (!lichess.game.active || !sent("STREAM game GET /api/board/game/stream/g1"))
         fail("game start");
     syncAnimation();
     if (animation.busy() || gameState.session.pending ||
@@ -1238,7 +1237,7 @@ void Application::checkLichess(const fs::path &directory) {
         fail("a gameFull for a previous game must not replace the board");
     line("game", R"({"type":"gameFull","id":"g1","initialFen":"invalid",)"
                  R"("state":{"moves":"","status":"started"}})");
-    if (lichess.gameReady || gameState.session.past.size() != 1 || ui.alertId != 406)
+    if (lichess.game.ready || gameState.session.past.size() != 1 || ui.alertId != 406)
         fail("an invalid gameFull must leave the board locked");
     dismissAlert(1);
     line(
@@ -1267,6 +1266,9 @@ void Application::checkLichess(const fs::path &directory) {
          retiredGameStream);
     if (gameState.session.past.size() != 2 || !lichessOwnTurn())
         fail("a state from a retired stream must not replace the board");
+    handleLichessMessage(refused);
+    if (!lichessOwnTurn() || ui.alertId)
+        fail("closing a retired stream must not lock or leave the active game");
 
     // Own move: sent at commit; Auto + rapid + quiet = fast animation.
     click(0x06);
@@ -1336,7 +1338,7 @@ void Application::checkLichess(const fs::path &directory) {
     line("game",
          R"({"type":"gameState","moves":"e2e4 e7e5 g1f3 b8c6 f1b5 c6d4 f3d4 e5d4 e1g1 g8f6 d2d3",)"
          R"("wtime":500000,"btime":600000,"winc":0,"binc":0,"status":"resign","winner":"black"})");
-    if (lichess.inGame || ui.alertId != 406 ||
+    if (lichess.game.active || ui.alertId != 406 ||
         ui.message != "Lichess AI level 2 wins by resignation." || !sent("CLOSE game"))
         fail("game end");
     dismissAlert(1);
@@ -1351,38 +1353,40 @@ void Application::checkLichess(const fs::path &directory) {
         recorded.rfind(" 0-1\n") != recorded.size() - 5)
         fail("PGN records the resignation result");
     performMenuAction(kLichessMenu, kLichessAnalyse);
-    if (lichess.outbox.back().size() < 3 ||
-        lichess.outbox.back().compare(lichess.outbox.back().size() - 3, 3, "/g1") != 0)
+    if (lichess.connection.outbox.back().size() < 3 ||
+        lichess.connection.outbox.back().compare(lichess.connection.outbox.back().size() - 3, 3,
+                                                 "/g1") != 0)
         fail("finished game opens on Lichess");
 
     // An incoming challenge opens the lobby with it selected; Decline answers it.
     line("events", R"({"type":"challenge","challenge":{"id":"ch1","direction":"in","rated":false,)"
                    R"("speed":"rapid","color":"random","challenger":{"id":"x","name":"Opponent"},)"
                    R"("timeControl":{"type":"clock","limit":600,"increment":0,"show":"10+0"}}})");
-    if (!lichess.lobbyOpen || !lobbyRows()[size_t(lichess.lobbySelection)].challenge ||
-        lobbyRowText(lobbyRows()[size_t(lichess.lobbySelection)]) !=
+    if (!lichess.lobby.open || !lobbyRows()[size_t(lichess.lobby.selection)].challenge ||
+        lobbyRowText(lobbyRows()[size_t(lichess.lobby.selection)]) !=
             "Challenge from Opponent: 10+0 casual" ||
         std::string(lobbyButtonLabel(kLobbyOpen)) != "Accept")
         fail("incoming challenge in the lobby");
     press(kLobbyDecline);
-    if (!sent("POST /api/challenge/ch1/decline reason=generic") || !lichess.challenges.empty())
+    if (!sent("POST /api/challenge/ch1/decline reason=generic") ||
+        !lichess.lobby.challenges.empty())
         fail("challenge declined");
     press(kLobbyClose);
 
     performMenuAction(kLichessMenu, kLichessConnect);
-    if (lichess.connected || !sent("CLOSE events"))
+    if (lichess.connection.connected || !sent("CLOSE events"))
         fail("disconnect");
 
     lichess = LichessState("http://127.0.0.1:8080/");
-    if (lichess.usesKeychain())
+    if (lichess.connection.usesKeychain())
         fail("test server must not use the Lichess Keychain entry");
-    lichess.offline = true;
+    lichess.connection.offline = true;
     performMenuAction(kLichessMenu, kLichessConnect);
-    if (!ui.alertId || ui.textDialog.open || !lichess.outbox.empty())
+    if (!ui.alertId || ui.textDialog.open || !lichess.connection.outbox.empty())
         fail("test server without a test token must not open the production token page");
     dismissAlert(1);
-    lichess.onlineSession = true;
-    lichess.gameId = "fixture";
+    lichess.game.onlineSession = true;
+    lichess.game.id = "fixture";
     performMenuAction(kLichessMenu, kLichessAnalyse);
     if (!sent("OPEN http://127.0.0.1:8080/fixture"))
         fail("test game opens on the configured server");
@@ -1390,7 +1394,7 @@ void Application::checkLichess(const fs::path &directory) {
     animation.cancel();
     animation.minimumSpeed = 1;
     lichess = LichessState();
-    lichess.offline = true;
+    lichess.connection.offline = true;
     ui.rotateFlat = false;
     gameState.session = GameSession();
     gameState.settings = savedSettings;
@@ -1731,15 +1735,23 @@ void Application::checkSavedGameDialogs(const fs::path &temporary) {
     syncAnimation();
     animation.finishImmediately();
     receiveFileResult({FileOperation::save, (temporary / "game").string(), {}});
-    assert(!ui.alertId && fs::file_size(gameState.currentFile) == 78);
-    auto path = gameState.currentFile;
+    assert(!ui.alertId && fs::file_size(savedGame.path()) == 78);
+    auto path = savedGame.path();
+    require(bool(std::fstream(path, std::ios::in | std::ios::out | std::ios::binary).put('X')),
+            "Set an opaque byte in the saved game");
     checkNewGameConfirmation();
+    assert(savedGame.path().empty());
     receiveFileResult({FileOperation::open, path.string(), {}});
     assert(!ui.alertId && gameState.session.game.position.board[0x34].piece == 6 &&
            gameState.session.past.empty());
+    receiveFileResult({FileOperation::save, (path / "unwritable").string(), {}});
+    assert(ui.alertId == 406 && savedGame.path() == path);
+    dismissAlert(1);
+    saveGame(path);
+    assert(!ui.alertId && std::ifstream(path, std::ios::binary).get() == 'X');
     auto before = gameState.session.game.position;
     receiveFileResult({FileOperation::open, (temporary / "missing").string(), {}});
-    assert(ui.alertId == 406 &&
+    assert(ui.alertId == 406 && savedGame.path() == path &&
            gameState.session.game.position.board[0x34].piece == before.board[0x34].piece);
     dismissAlert(1);
 }
@@ -1910,7 +1922,7 @@ void Application::checkThinkingTime() {
     receiveFileResult({FileOperation::open, temporary.string(), {}});
     std::error_code error;
     fs::remove(temporary, error);
-    gameState.currentFile.clear();
+    savedGame.reset();
     assert(ui.textDialog.open && gameState.settings.level == 10 && ui.textDialog.text == "1");
     ui.textDialog.replace("12");
     handleTextKey(SDLK_HOME, SDL_KMOD_NONE);
@@ -1942,7 +1954,7 @@ void Application::checkLoadedPlayerModes() {
     receiveFileResult({FileOperation::open, humanSave.string(), {}});
     std::error_code humanSaveError;
     fs::remove(humanSave, humanSaveError);
-    gameState.currentFile.clear();
+    savedGame.reset();
     assert(gameState.settings.whitePlayer == 0 && gameState.session.computerRequested &&
            !gameState.session.bookEligible);
     performMenuAction(2, 3);
@@ -1953,7 +1965,7 @@ void Application::checkLoadedPlayerModes() {
     receiveFileResult({FileOperation::open, computerSave.string(), {}});
     std::error_code computerSaveError;
     fs::remove(computerSave, computerSaveError);
-    gameState.currentFile.clear();
+    savedGame.reset();
     assert(gameState.settings.whitePlayer == 1 && !gameState.session.computerRequested &&
            !gameState.session.bookEligible);
 }

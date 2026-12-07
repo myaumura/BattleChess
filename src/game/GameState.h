@@ -5,7 +5,6 @@
 #include "SaveGame.h"
 #include "TimeControl.h"
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <vector>
 
@@ -14,10 +13,8 @@ struct GameState {
     }
 
     GameSession session;
-    saveGame::BCSaveFile saved{};
     saveGame::BCSaveSettings settings;
     timeControl::BCThinkingTime thinkingTime{0, 6};
-    std::filesystem::path currentFile;
 
     std::optional<game::BCMove> hint;
     uint64_t hintStarted = 0;

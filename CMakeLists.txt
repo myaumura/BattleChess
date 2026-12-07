@@ -28,7 +28,10 @@ if(BC_BUILD_APP)
         src/ui/TextDialog.cpp
         src/actions/ApplicationRecord.cpp
         src/features/lichess/ApplicationLichess.cpp
+        src/features/lichess/LichessConnection.cpp
+        src/features/lichess/LichessState.cpp
         src/features/lichess/LichessToken.cpp
+        src/native/SavedGame.cpp
         "${BC_DATA_DIR}/assets.hpp"
     )
     target_include_directories(battlechess PRIVATE src)

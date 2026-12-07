@@ -7,19 +7,11 @@
 #include <iterator>
 #include <utility>
 
-/* Native file adapter for SAVEREQ (file offset 0x8d34). Preserve opaque
- * original bytes and change the active filename only after an atomic write. */
 void Application::saveGame(const fs::path &path) {
-    saveGame::BCSaveFile candidate = gameState.saved;
     gameState.settings.board2d = ui.bothBoards ? ui.flatBeforeBoth : ui.flat;
     gameState.settings.sound = animation.soundEnabled;
-    if (!saveGame::encode(&candidate, &gameState.session.game.position, &gameState.settings) ||
-        !saveGame::write(path.string().c_str(), &candidate)) {
+    if (!savedGame.save(path, gameState.session.game.position, gameState.settings))
         showAlert("Unable to save game.");
-        return;
-    }
-    gameState.saved = candidate;
-    gameState.currentFile = path;
 }
 
 /* Native event adapter for READLOAD (file offset 0x8c9e). Commit a
@@ -74,7 +66,6 @@ void Application::receiveFileResult(const FileResult &result) {
     gameState.session.computerRequested = playerForSide(gameState.settings, position.side) == 1;
     gameState.session.bookEligible = false;
     setupBoard::commit(&gameState.session.game, &position);
-    gameState.saved = candidate;
     sendBoard();
     gameState.settings = loaded;
     if (ui.bothBoards)
@@ -82,7 +73,7 @@ void Application::receiveFileResult(const FileResult &result) {
     else
         ui.flat = loaded.board2d;
     animation.soundEnabled = loaded.sound;
-    gameState.currentFile = result.path;
+    savedGame.adopt(result.path, candidate);
     // GETSETTI (0x74b4) invokes SETLEVEL. Custom minutes are not stored in
     // the 78-byte file, so loading level 10 opens SETTIME again.
     if (loaded.level == 10)
