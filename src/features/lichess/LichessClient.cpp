@@ -64,7 +64,11 @@ namespace {
         curl_easy_setopt(easy.handle, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(easy.handle, CURLOPT_CONNECTTIMEOUT, 15L);
         curl_easy_setopt(easy.handle, CURLOPT_TCP_KEEPALIVE, 1L);
+#if LIBCURL_VERSION_NUM >= 0x075500
         curl_easy_setopt(easy.handle, CURLOPT_PROTOCOLS_STR, "https,http");
+#else
+        curl_easy_setopt(easy.handle, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS | CURLPROTO_HTTP);
+#endif
         if (!bearer.empty())
             easy.headers =
                 curl_slist_append(easy.headers, ("Authorization: Bearer " + bearer).c_str());
@@ -178,10 +182,11 @@ void LichessClient::work() {
 }
 
 void LichessClient::openStream(const std::string &name, std::string method, std::string path,
-                               std::string form) {
+                               std::string form, uint64_t generation) {
     closeStream(name);
     auto stream = std::make_unique<Stream>();
     stream->name = name;
+    stream->generation = generation;
     std::string bearer;
     {
         std::lock_guard<std::mutex> guard(lock);
@@ -203,6 +208,7 @@ void LichessClient::runStream(Stream &stream, Job job, std::string bearer) {
         LichessMessage message;
         message.kind = LichessMessage::Kind::line;
         message.tag = stream.name;
+        message.streamGeneration = stream.generation;
         message.body = std::move(line);
         long status = 0;
         curl_easy_getinfo(easy.handle, CURLINFO_RESPONSE_CODE, &status);
@@ -224,6 +230,7 @@ void LichessClient::runStream(Stream &stream, Job job, std::string bearer) {
         LichessMessage message;
         message.kind = LichessMessage::Kind::closed;
         message.tag = stream.name;
+        message.streamGeneration = stream.generation;
         long status = 0;
         curl_easy_getinfo(easy.handle, CURLINFO_RESPONSE_CODE, &status);
         message.status = int(status);

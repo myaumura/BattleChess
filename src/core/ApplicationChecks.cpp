@@ -1029,10 +1029,11 @@ void Application::checkLichess(const fs::path &directory) {
         message.body = body;
         handleLichessMessage(message);
     };
-    auto line = [&](const std::string &stream, const std::string &body) {
+    auto line = [&](const std::string &stream, const std::string &body, Uint64 generation = 0) {
         LichessMessage message;
         message.kind = LichessMessage::Kind::line;
         message.tag = stream;
+        message.streamGeneration = generation ? generation : lichess.streamGenerations.at(stream);
         message.status = 200;
         message.body = body;
         handleLichessMessage(message);
@@ -1155,10 +1156,12 @@ void Application::checkLichess(const fs::path &directory) {
 
     // A game Lichess refuses to stream is left and marked for the browser.
     lichessJoinGame("old1", "black", "Friend");
+    const Uint64 retiredGameStream = lichess.streamGenerations.at("game");
     {
         LichessMessage refused;
         refused.kind = LichessMessage::Kind::closed;
         refused.tag = "game";
+        refused.streamGeneration = retiredGameStream;
         refused.status = 400;
         refused.body = R"({"error":"This game cannot be played with the Board API."})";
         handleLichessMessage(refused);
@@ -1210,10 +1213,29 @@ void Application::checkLichess(const fs::path &directory) {
     performMenuAction(kLichessMenu, kLichessPlayAi);
     if (!sent("POST /api/challenge/ai level=2&clock.limit=600&clock.increment=0&color=white"))
         fail("AI challenge request");
+    if (!gameState.session.apply({0x34, 0x14, 0, 6, 0}, true))
+        fail("join fixture: pending local move");
     line("events", R"({"type":"gameStart","game":{"gameId":"g1","fullId":"g1xxxx","color":"white",)"
                    R"("opponent":{"id":null,"username":"AI","ai":2}}})");
     if (!lichess.inGame || !sent("STREAM game GET /api/board/game/stream/g1"))
         fail("game start");
+    syncAnimation();
+    if (animation.busy() || gameState.session.pending ||
+        sentPrefix("POST /api/board/game/g1/move/"))
+        fail("joining must not animate or send a pending local move");
+    state("e2e4 e7e5");
+    click(0x06);
+    click(0x25);
+    if (gameState.session.pending || gameState.session.past.size() != 1)
+        fail("gameState before gameFull must not unlock the board");
+    line("game", R"({"type":"gameFull","id":"retired","state":{"moves":"","status":"started"}})");
+    if (gameState.session.past.size() != 1)
+        fail("a gameFull for a previous game must not replace the board");
+    line("game", R"({"type":"gameFull","id":"g1","initialFen":"invalid",)"
+                 R"("state":{"moves":"","status":"started"}})");
+    if (lichess.gameReady || gameState.session.past.size() != 1 || ui.alertId != 406)
+        fail("an invalid gameFull must leave the board locked");
+    dismissAlert(1);
     line(
         "game",
         R"({"type":"gameFull","id":"g1","initialFen":"startpos","speed":"rapid",)"
@@ -1236,6 +1258,11 @@ void Application::checkLichess(const fs::path &directory) {
     if (computer.busy() || gameState.session.computerRequested)
         fail("engine ran during an online game");
 
+    line("game", R"({"type":"gameState","moves":"","status":"started"})",
+         retiredGameStream);
+    if (gameState.session.past.size() != 2 || !lichessOwnTurn())
+        fail("a state from a retired stream must not replace the board");
+
     // Own move: sent at commit; Auto + rapid + quiet = fast animation.
     click(0x06);
     click(0x25);
@@ -1245,6 +1272,9 @@ void Application::checkLichess(const fs::path &directory) {
     if (!sent("POST /api/board/game/g1/move/g1f3") || !animation.busy() ||
         animation.minimumSpeed != 2)
         fail("own move sent and animated fast");
+    state("e2e4 e7e5 g1f3");
+    if (gameState.session.past.size() != 3 || !animation.busy() || gameState.session.pending)
+        fail("a matching server echo preserves the optimistic move and animation");
 
     // The reply arrives mid-animation; the flat board already shows it.
     state("e2e4 e7e5 g1f3 b8c6");

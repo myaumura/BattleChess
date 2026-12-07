@@ -44,7 +44,7 @@ void Application::resetGame() {
 void Application::sendMove(game::BCMove move, unsigned movingSide) {
     // Native Lichess: send the player's own move the moment it commits.
     if (lichess.inGame) {
-        if ((movingSide == 0) == (lichess.color == "white")) {
+        if (lichess.gameReady && (movingSide == 0) == (lichess.color == "white")) {
             std::string uci = {char('a' + (move.from & 7)), char('1' + (move.from >> 4)),
                                char('a' + (move.to & 7)), char('1' + (move.to >> 4))};
             if (move.special && move.piece >= 2 && move.piece <= 5)

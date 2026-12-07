@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -27,6 +28,7 @@ struct LichessMessage {
     int status = 0;   // HTTP status, 0 when the transfer failed.
     std::string body; // Response body, or one NDJSON line.
     std::string error;
+    uint64_t streamGeneration = 0;
 };
 
 class LichessClient {
@@ -47,7 +49,7 @@ class LichessClient {
     void request(std::string tag, std::string method, std::string path, std::string form = "");
     // Open a named stream, replacing a stream of the same name.
     void openStream(const std::string &name, std::string method, std::string path,
-                    std::string form = "");
+                    std::string form = "", uint64_t generation = 0);
     void closeStream(const std::string &name);
     bool streamOpen(const std::string &name) const;
     void closeAll();
@@ -61,6 +63,7 @@ class LichessClient {
 
     struct Stream {
         std::string name;
+        uint64_t generation = 0;
         std::atomic<bool> cancel{false}, done{false};
         std::thread thread;
     };

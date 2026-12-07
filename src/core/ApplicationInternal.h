@@ -16,6 +16,7 @@
 #include <deque>
 #include <exception>
 #include <memory>
+#include <unordered_map>
 
 class LichessClient;
 struct LichessMessage;
@@ -31,9 +32,11 @@ struct LichessState {
     std::string token, username;
     bool tokenFromPrompt = false, connecting = false, connected = false;
     Uint64 reconnectEventsAt = 0, reconnectGameAt = 0;
+    Uint64 nextStreamGeneration = 0;
+    std::unordered_map<std::string, Uint64> streamGenerations;
     // The current or last online game.
     std::string gameId, color, opponent, speed;
-    bool inGame = false, onlineSession = false, seeking = false;
+    bool inGame = false, gameReady = false, onlineSession = false, seeking = false;
     LichessGameFull meta;
     LichessGameState state;
     Uint64 stateAt = 0;

@@ -266,14 +266,15 @@ int main() {
         expect(server.streamClientGone, "server sees the stream disconnect");
         expect(quiet.empty(), "cancelled stream posts nothing");
 
-        client.openStream("finite", "GET", "/api/finite");
+        client.openStream("finite", "GET", "/api/finite", "", 42);
         auto finite = collect(client, [](auto &all) {
             return !all.empty() && all.back().kind == LichessMessage::Kind::closed;
         });
         expect(finite.size() == 3 && finite[0].body == "{\"n\":1}" &&
                    finite[1].body == "{\"n\":2}" &&
                    finite[2].kind == LichessMessage::Kind::closed && finite[2].status == 200 &&
-                   finite[2].error.empty(),
+                   finite[2].error.empty() && finite[0].streamGeneration == 42 &&
+                   finite[1].streamGeneration == 42 && finite[2].streamGeneration == 42,
                "server-closed stream reports its end");
 
         // Destroying the client with a live stream must not hang.

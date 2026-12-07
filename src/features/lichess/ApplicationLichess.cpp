@@ -85,6 +85,9 @@ void Application::lichessRequest(const std::string &tag, const std::string &meth
 
 void Application::lichessOpenStream(const std::string &name, const std::string &method,
                                     const std::string &path, const std::string &form) {
+    if (name == "game")
+        lichess.gameReady = false;
+    lichess.streamGenerations[name] = ++lichess.nextStreamGeneration;
     if (lichess.offline) {
         lichess.outbox.push_back("STREAM " + name + " " + method + " " + path +
                                  (form.empty() ? "" : " " + form));
@@ -94,11 +97,14 @@ void Application::lichessOpenStream(const std::string &name, const std::string &
     if (!lichess.client)
         lichess.client = std::make_unique<LichessClient>(kDefaultBase, kUserAgent);
     lichess.client->setToken(lichess.token);
-    lichess.client->openStream(name, method, path, form);
+    lichess.client->openStream(name, method, path, form, lichess.streamGenerations.at(name));
 #endif
 }
 
 void Application::lichessCloseStream(const std::string &name) {
+    lichess.streamGenerations.erase(name);
+    if (name == "game")
+        lichess.gameReady = false;
     if (lichess.offline) {
         lichess.outbox.push_back("CLOSE " + name);
         return;
@@ -196,7 +202,7 @@ bool Application::lichessItemEnabled(int item) const {
         return true;
     case kLichessDraw:
     case kLichessResign:
-        return lichess.inGame;
+        return lichess.inGame && lichess.gameReady;
     default:
         return false;
     }
@@ -388,6 +394,12 @@ void Application::updateLichess() {
 void Application::handleLichessMessage(const LichessMessage &incoming) {
     using Kind = LichessMessage::Kind;
     const std::string &tag = incoming.tag;
+    if (incoming.kind != Kind::response) {
+        auto generation = lichess.streamGenerations.find(tag);
+        if (generation == lichess.streamGenerations.end() ||
+            generation->second != incoming.streamGeneration)
+            return;
+    }
     if (incoming.kind == Kind::line) {
         auto json = Json::parse(incoming.body);
         if (!json)
@@ -410,6 +422,9 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         return;
     }
     if (incoming.kind == Kind::closed) {
+        lichess.streamGenerations.erase(tag);
+        if (tag == "game")
+            lichess.gameReady = false;
         if (tag == "events" && lichess.connected) {
             if (incoming.status == 401) {
                 lichessDisconnect();
@@ -518,7 +533,7 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         return;
     }
     if (!ok) {
-        if (tag == "move") {
+        if (tag == "move" && lichess.inGame) {
             // The server rejected a move: rebuild from its state rather than guess.
             lichessCloseStream("game");
             lichessOpenStream("game", "GET", "/api/board/game/stream/" + lichess.gameId);
@@ -629,6 +644,12 @@ void Application::lichessJoinGame(const std::string &id, const std::string &colo
     lichess.opponentOffersDraw = lichess.drawPrompted = lichess.opponentGone = false;
     lichess.meta = LichessGameFull{};
     lichess.state = LichessGameState{};
+    lichess.reconnectGameAt = 0;
+    animation.cancel();
+    gameState.session.pending.reset();
+    gameState.session.pendingSent = gameState.session.promotionWalk = lichess.fastPending = false;
+    gameState.session.promotion.clear();
+    gameState.session.selected = -1;
     if (lichess.seeking) {
         lichessCloseStream("seek");
         lichess.seeking = false;
@@ -649,8 +670,13 @@ void Application::lichessJoinGame(const std::string &id, const std::string &colo
 }
 
 void Application::handleLichessGameLine(const Json &event) {
+    if (!lichess.inGame)
+        return;
     const std::string type = event["type"].str();
     if (type == "gameFull") {
+        if (event["id"].str() != lichess.gameId)
+            return;
+        lichess.gameReady = false;
         lichess.meta = parseGameFull(event);
         lichess.state = lichess.meta.state;
         lichess.speed = lichess.meta.speed;
@@ -658,7 +684,7 @@ void Application::handleLichessGameLine(const Json &event) {
         lichess.opponent = other.name;
         lichess.stateAt = SDL_GetTicks();
         syncLichessGame(true);
-    } else if (type == "gameState") {
+    } else if (type == "gameState" && lichess.gameReady) {
         lichess.state = parseGameState(event);
         lichess.stateAt = SDL_GetTicks();
         syncLichessGame(false);
@@ -720,6 +746,7 @@ void Application::syncLichessGame(bool full) {
         for (const auto &move : line.moves)
             gameState.session.apply(move, false);
     }
+    lichess.gameReady = true;
     gameState.session.bookEligible = false;
     gameState.session.computerRequested = false;
 
@@ -760,10 +787,10 @@ void Application::lichessDismissAlert(int command, int item) {
         } else
             lichessRequest("decline", "POST", "/api/challenge/" + id + "/decline",
                            "reason=generic");
-    } else if (command == kConfirmAcceptDraw && lichess.inGame) {
+    } else if (command == kConfirmAcceptDraw && lichess.inGame && lichess.gameReady) {
         lichessRequest("draw", "POST",
                        "/api/board/game/" + lichess.gameId + "/draw/" + (item == 1 ? "yes" : "no"));
-    } else if (command == kConfirmResign && item == 1 && lichess.inGame) {
+    } else if (command == kConfirmResign && item == 1 && lichess.inGame && lichess.gameReady) {
         bool abort = splitUciMoves(lichess.state.moves).size() < 2;
         lichessRequest(abort ? "abort" : "resign", "POST",
                        "/api/board/game/" + lichess.gameId + (abort ? "/abort" : "/resign"));
@@ -773,7 +800,7 @@ void Application::lichessDismissAlert(int command, int item) {
 // ---------------------------------------------------------------- play
 
 bool Application::lichessOwnTurn() const {
-    return lichess.inGame &&
+    return lichess.inGame && lichess.gameReady &&
            (gameState.session.game.position.side == 0) == (lichess.color == "white");
 }
 
