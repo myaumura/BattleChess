@@ -1,5 +1,5 @@
 #include "core/ApplicationInternal.h"
-#include "drawing/hint_outline.h"
+#include "drawing/HintOutline.h"
 
 bool Application::fullscreen() const {
     return SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN;
@@ -83,7 +83,7 @@ void Application::renderBoardView(bool viewFlat, bool primary) {
      * destination retains the previous pen until its next scheduled draw. */
     if (gameState.hint) {
         Uint64 ticks = (SDL_GetTicks() - gameState.hintStarted) * 60 / 1000;
-        auto pens = original_hint_pens(uint32_t(ticks));
+        const auto pens = hintOutline::pensAtTick(uint32_t(ticks));
         if (!pens.from)
             gameState.hint.reset();
         else {

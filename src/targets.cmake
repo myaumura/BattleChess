@@ -1,6 +1,6 @@
 add_library(board_ui STATIC
     src/ui/SetupUI.cpp
-    src/drawing/hint_outline.cpp
+    src/drawing/HintOutline.cpp
 )
 
 target_include_directories(board_ui PUBLIC src)

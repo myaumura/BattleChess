@@ -52,7 +52,7 @@ if(TARGET lichess_client)
     add_test(NAME lichess_client COMMAND lichess_client_check)
 endif()
 
-add_executable(hint_outline_check tests/drawing/hint_outline_check.cpp)
+add_executable(hint_outline_check tests/drawing/HintOutlineCheck.cpp)
 target_link_libraries(hint_outline_check PRIVATE board_ui)
 add_test(NAME hint_outline_recovery COMMAND hint_outline_check)
 

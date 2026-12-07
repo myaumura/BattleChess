@@ -1,7 +1,7 @@
 #include "drawing/BoardRenderer.h"
 #include "drawing/BoardLayout.h"
 #include "drawing/BackgroundRenderer.h"
-#include "drawing/hint_outline.h"
+#include "drawing/HintOutline.h"
 #include "ui/components/MacBitmapFont.h"
 #include "Presentation.h"
 #include <algorithm>
@@ -78,7 +78,7 @@ void BoardRenderer::drawSelection(int square, bool flat, bool rotated, unsigned 
             sy = y < endy ? 1 : -1, err = dx - dy;
         for (;;) {
             if (pen)
-                setGrayscale(renderer, original_outline_gray(pen, x));
+                setGrayscale(renderer, hintOutline::pixelGray(pen, x));
             require(SDL_RenderPoint(renderer, x, y), "Selection");
             if (x == endx && y == endy)
                 break;
