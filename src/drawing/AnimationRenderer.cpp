@@ -11,6 +11,14 @@
 
 namespace {
     constexpr std::size_t kMaxCachedTextures = 512;
+    constexpr SDL_Rect kAnimationClip{0, 20, 512, 330};
+
+    SDL_Rect frameBounds(unsigned frame, int x, int y) {
+        if (frame >= std::size(animation_frames))
+            throw std::runtime_error("Animation frame outside catalog");
+        const auto &data = animation_frames[frame];
+        return {x - data.hx, 20 + y - data.hy, data.width, data.height};
+    }
 
     std::vector<unsigned> spriteDrawOrder(const animation::BCAnimation &scene) {
         std::vector<unsigned> order;
@@ -28,6 +36,35 @@ namespace {
         return order;
     }
 } // namespace
+
+SDL_Rect AnimationRenderer::PerspectiveFrame::damageSince(const PerspectiveFrame &previous) const {
+    // shortcut: one clip per frame, split disjoint areas if profiling shows excess repainting.
+    SDL_Rect dirty{};
+    auto include = [&](const animation::BCAnimSprite &sprite) {
+        if (!sprite.visible)
+            return;
+        const SDL_Rect bounds = frameBounds(sprite.frame, sprite.x, sprite.y);
+        SDL_Rect visible;
+        if (SDL_GetRectIntersection(&kAnimationClip, &bounds, &visible)) {
+            SDL_Rect joined;
+            require(SDL_GetRectUnion(&dirty, &visible, &joined), "Join sprite damage");
+            dirty = joined;
+        }
+    };
+    for (int i = 0; i < int(sprites.size()); ++i) {
+        const auto &old = previous.sprites[i];
+        const auto &sprite = sprites[i];
+        const int oldFade = i == previous.fadingSprite ? previous.fadePhase : -1;
+        const int fade = i == fadingSprite ? fadePhase : -1;
+        if (sprite.visible != old.visible || sprite.x != old.x || sprite.y != old.y ||
+            sprite.frame != old.frame || sprite.order != old.order || sprite.color != old.color ||
+            mirrored != previous.mirrored || fade != oldFade) {
+            include(old);
+            include(sprite);
+        }
+    }
+    return dirty;
+}
 
 AnimationRenderer::AnimationRenderer(SDL_Renderer *renderer, const BackgroundRenderer &background,
                                      std::vector<uint8_t> pixels)
@@ -103,26 +140,36 @@ void AnimationRenderer::fillFrameSurface(SDL_Surface *surface, unsigned frame, u
 // their depth order.
 void AnimationRenderer::draw(const animation::BCAnimation &scene, const View &view,
                              const Fade &fade) {
-    SDL_Rect viewport{0, 20, 512, 330};
-    require(SDL_SetRenderClipRect(renderer, &viewport), "Animation clipping");
+    SDL_Rect clip = kAnimationClip;
+    SDL_Rect previousClip;
+    const bool clipped = SDL_RenderClipEnabled(renderer);
+    if (clipped) {
+        require(SDL_GetRenderClipRect(renderer, &previousClip), "Read animation clip");
+        if (!SDL_GetRectIntersection(&kAnimationClip, &previousClip, &clip))
+            return;
+    }
+    require(SDL_SetRenderClipRect(renderer, &clip), "Animation clipping");
     if (view.backdrop)
         background.drawBoard(scene.flat, "Animation backdrop");
     for (unsigned index : spriteDrawOrder(scene)) {
         const auto &sprite = scene.sprites[index];
-        if (sprite.square == view.idleSquare)
-            drawFrame(view.idleFrame, sprite.color, sprite.x, sprite.y);
-        else
-            drawSprite(sprite, view, scene.flat, int(index) == fade.sprite ? &fade : nullptr);
+        const bool idle = sprite.square == view.idleSquare;
+        const unsigned frame = idle ? view.idleFrame : sprite.frame;
+        const bool mirrorFlat = !idle && view.mirrorFlat && scene.flat;
+        const int x = mirrorFlat ? mirrorFlatAxis(sprite.x, false) : sprite.x;
+        const int y = mirrorFlat ? mirrorFlatAxis(sprite.y, true) : sprite.y;
+        const auto bounds = frameBounds(frame, x, y);
+        if (clipped && !SDL_HasRectIntersection(&clip, &bounds))
+            continue;
+        // A mirrored scene swapped the sides for planning; draw each piece in its real color.
+        const unsigned color = sprite.color ^ unsigned(!idle && view.sceneMirrored && !scene.flat);
+        drawSprite(frame, color, bounds, !idle && int(index) == fade.sprite ? &fade : nullptr);
     }
-    require(SDL_SetRenderClipRect(renderer, nullptr), "Restore clipping");
+    require(SDL_SetRenderClipRect(renderer, clipped ? &previousClip : nullptr), "Restore clipping");
 }
 
 void AnimationRenderer::drawFrame(unsigned frame, bool white, int x, int y) {
-    auto *texture = frameTexture(frame, white);
-    auto frameData = animation_frames[frame];
-    SDL_FRect destination{float(x - frameData.hx), float(20 + y - frameData.hy),
-                          float(frameData.width), float(frameData.height)};
-    images.draw(texture, destination, nullptr, "Idle frame");
+    drawSprite(frame, white, frameBounds(frame, x, y), nullptr);
 }
 
 int AnimationRenderer::mirrorFlatAxis(int value, bool vertical) {
@@ -135,21 +182,12 @@ int AnimationRenderer::mirrorFlatAxis(int value, bool vertical) {
     return int(mirrored < 0 ? mirrored - 0.5 : mirrored + 0.5);
 }
 
-void AnimationRenderer::drawSprite(const animation::BCAnimSprite &sprite, const View &view,
-                                   bool flat, const Fade *fade) {
-    // A mirrored scene swapped the sides for planning; draw each piece in its real color.
-    const unsigned color = sprite.color ^ unsigned(view.sceneMirrored && !flat);
+void AnimationRenderer::drawSprite(unsigned frame, unsigned color, const SDL_Rect &bounds,
+                                   const Fade *fade) {
     Texture temporary(nullptr, SDL_DestroyTexture);
     if (fade)
-        temporary = makeTexture(sprite.frame, color, fade);
-    SDL_Texture *texture = fade ? temporary.get() : frameTexture(sprite.frame, color);
-    const auto &frameData = animation_frames[sprite.frame];
-    int x = sprite.x, y = sprite.y;
-    if (view.mirrorFlat && flat) {
-        x = mirrorFlatAxis(x, false);
-        y = mirrorFlatAxis(y, true);
-    }
-    SDL_FRect destination{float(x - frameData.hx), float(20 + y - frameData.hy),
-                          float(frameData.width), float(frameData.height)};
+        temporary = makeTexture(frame, color, fade);
+    SDL_Texture *texture = fade ? temporary.get() : frameTexture(frame, color);
+    const SDL_FRect destination{float(bounds.x), float(bounds.y), float(bounds.w), float(bounds.h)};
     images.draw(texture, destination, nullptr, "Animation sprite");
 }

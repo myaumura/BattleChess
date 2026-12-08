@@ -122,6 +122,7 @@ void AnimationHost::begin(const recoveredCore::Position &position, game::BCMove 
     moveIndex = 0;
     running = true;
     ready = true;
+    ++sceneVersion;
     originalMove = mirrored ? mirroredMove(move) : move;
     plan(preserve);
     previousHostTicks = scene.previousTicks;
@@ -266,6 +267,8 @@ void AnimationHost::finishMove() {
 // Native platform adapter (no direct original address): invalidate playback state and stop queued
 // host audio.
 void AnimationHost::cancel() {
+    if (ready)
+        ++sceneVersion;
     running = false;
     ready = false;
     moveCount = 0;
@@ -296,6 +299,12 @@ void AnimationHost::finishImmediately(const std::function<void()> &afterStep) {
 void AnimationHost::draw(bool backdrop, int idleSquare, unsigned idleFrame) {
     animationRenderer.draw(scene, {backdrop, mirrorFlat, sceneMirrored, idleSquare, idleFrame},
                            {fadingSprite, fadePhase, fadeMasks});
+}
+
+AnimationRenderer::PerspectiveFrame AnimationHost::perspectiveFrame() const {
+    AnimationRenderer::PerspectiveFrame frame{{}, sceneMirrored, fadingSprite, fadePhase};
+    std::copy_n(scene.sprites, frame.sprites.size(), frame.sprites.begin());
+    return frame;
 }
 
 void AnimationHost::drawFrame(unsigned frame, bool white, int x, int y) {

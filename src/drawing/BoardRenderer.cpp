@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 void BoardRenderer::draw(const BoardLayout &layout, bool primaryFlat,
+                         const std::optional<PerspectiveContent> &perspective,
                          const std::function<void(bool, bool)> &drawContents) {
     auto drawView = [&](bool flat, bool primary) {
         background.drawBoard(flat);
@@ -16,7 +17,10 @@ void BoardRenderer::draw(const BoardLayout &layout, bool primaryFlat,
 
     setGrayscale(renderer, 255);
     require(SDL_RenderClear(renderer), "Clear");
-    if (layout.largeLayout()) {
+    float scaleX = 1, scaleY = 1;
+    if (!primaryFlat && !layout.largeLayout())
+        require(SDL_GetRenderScale(renderer, &scaleX, &scaleY), "Board scale");
+    if (layout.largeLayout() || (!primaryFlat && scaleX >= 1 && scaleY >= 1)) {
         // Draw the 3D board at its original size, then scale it up by whole pixels.
         if (!perspectiveTarget) {
             perspectiveTarget.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
@@ -27,14 +31,24 @@ void BoardRenderer::draw(const BoardLayout &layout, bool primaryFlat,
             require(SDL_SetTextureScaleMode(perspectiveTarget.get(), SDL_SCALEMODE_NEAREST),
                     "3D board scale mode");
         }
-        SDL_Texture *previous = SDL_GetRenderTarget(renderer);
-        require(SDL_SetRenderTarget(renderer, perspectiveTarget.get()), "3D board target");
-        setGrayscale(renderer, 255);
-        require(SDL_RenderClear(renderer), "3D board clear");
-        drawView(false, true);
-        require(SDL_SetRenderTarget(renderer, previous), "Restore target");
+        const auto dirty = perspectiveDamage(perspective);
+        if (!dirty || !SDL_RectEmpty(&*dirty)) {
+            cachedPerspective.reset();
+            SDL_Texture *previous = SDL_GetRenderTarget(renderer);
+            require(SDL_SetRenderTarget(renderer, perspectiveTarget.get()), "3D board target");
+            require(SDL_SetRenderClipRect(renderer, dirty ? &*dirty : nullptr), "3D board clip");
+            setGrayscale(renderer, 255);
+            if (dirty)
+                drawRectangle(renderer, dirty->x, dirty->y, dirty->w, dirty->h);
+            else
+                require(SDL_RenderClear(renderer), "3D board clear");
+            drawView(false, true);
+            require(SDL_SetRenderTarget(renderer, previous), "Restore target");
+        }
+        cachedPerspective = perspective;
         const SDL_Rect area = layout.perspectiveRect();
-        const SDL_FRect source{0, 20, float(original_content_width), float(original_content_height)};
+        const SDL_FRect source{0, 20, float(original_content_width),
+                               float(original_content_height)};
         const SDL_FRect destination{float(area.x), float(area.y), float(area.w), float(area.h)};
         textures.draw(perspectiveTarget.get(), destination, &source, "3D board");
     } else {
@@ -56,6 +70,24 @@ void BoardRenderer::draw(const BoardLayout &layout, bool primaryFlat,
     drawView(true, false);
     require(SDL_SetRenderClipRect(renderer, nullptr), "Reset clip");
     require(SDL_SetRenderViewport(renderer, hasViewport ? &canvas : nullptr), "Reset view");
+}
+
+std::optional<SDL_Rect> BoardRenderer::perspectiveDamage(
+    const std::optional<PerspectiveContent> &next) const {
+    const auto &last = cachedPerspective;
+    if (!next || !last || next->selected != last->selected || next->rotated != last->rotated ||
+        next->coordinates != last->coordinates || next->sceneRevision != last->sceneRevision)
+        return std::nullopt;
+    if (next->moving && last->moving)
+        return next->moving->damageSince(*last->moving);
+    if (!next->moving && !last->moving && next->pieces == last->pieces)
+        return SDL_Rect{};
+    return std::nullopt;
+}
+
+void BoardRenderer::resetPerspectiveTarget() {
+    perspectiveTarget.reset();
+    cachedPerspective.reset();
 }
 
 /* Original: DRAWSQUA, file offset 0xb62e. Outline the selected board square

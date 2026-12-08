@@ -4,6 +4,7 @@
 #include "drawing/Animation.h"
 #include "system/SDLHelpers.h"
 #include "system/TextureRenderer.h"
+#include <array>
 #include <cstddef>
 #include <list>
 #include <optional>
@@ -22,6 +23,15 @@ class AnimationRenderer {
     struct Fade {
         int sprite, phase;
         const uint16_t *masks;
+    };
+
+    struct PerspectiveFrame {
+        std::array<animation::BCAnimSprite, 32> sprites;
+        bool mirrored;
+        int fadingSprite;
+        int fadePhase;
+
+        SDL_Rect damageSince(const PerspectiveFrame &previous) const;
     };
 
     AnimationRenderer(SDL_Renderer *renderer, const BackgroundRenderer &background,
@@ -44,8 +54,7 @@ class AnimationRenderer {
     Texture makeTexture(unsigned frame, unsigned color, const Fade *fade) const;
     void fillFrameSurface(SDL_Surface *surface, unsigned frame, unsigned color,
                           const Fade *fade) const;
-    void drawSprite(const animation::BCAnimSprite &sprite, const View &view, bool flat,
-                    const Fade *fade);
+    void drawSprite(unsigned frame, unsigned color, const SDL_Rect &bounds, const Fade *fade);
 
     SDL_Renderer *renderer;
     const BackgroundRenderer &background;

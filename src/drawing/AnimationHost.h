@@ -30,6 +30,10 @@ class AnimationHost {
     bool busy() const {
         return running;
     }
+    uint64_t sceneRevision() const {
+        return sceneVersion;
+    }
+    AnimationRenderer::PerspectiveFrame perspectiveFrame() const;
     // Drive playback without delays, optionally capturing each animation step.
     void finishImmediately(const std::function<void()> &afterStep = {});
     // Draw one unfaded catalog frame at the same board anchor used by sprites.
@@ -79,6 +83,7 @@ class AnimationHost {
     game::BCMove subMoves[2]{};
     size_t moveCount = 0, moveIndex = 0;
     bool running = false, ready = false;
+    uint64_t sceneVersion = 0;
     // The current scene was planned on the mirrored position (see mirror3D).
     bool sceneMirrored = false;
     game::BCMove originalMove{};

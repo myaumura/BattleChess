@@ -91,6 +91,8 @@ Actions → Export PGN… (Command/Ctrl+E) writes the session's recorded moves. 
 
 View → Show Both Boards places the perspective and flat views beside the game record. View → Enter Full Screen toggles full screen, also available via F11.
 
+Debug → Show FPS displays the rate of frames presented by the game window.
+
 View includes toggles for coordinates and captured pieces. **Rotate Board** turns the flat
 board to face Black. **Rotate for Player to Move** follows the current player in a local
 two-player game or your side in a computer or online game. **Rotate 3D Board Too** also turns

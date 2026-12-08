@@ -787,13 +787,23 @@ void Application::finishLichessAnimation() {
 void Application::renderLichessClocks() {
     const int textY = chicago_available ? 1 : 6;
     int right = boardLayout.viewWidth() - 8;
-    const int available = right - MenuBar::headingX(kLichessMenu) - systemTextWidth("Lichess") - 6;
+    const int available = right - MenuBar::headingX(kDebugMenu) -
+                          MenuBar::headingWidth(kDebugMenu) - 6;
+    auto clockTop = [&](int width) {
+        if (width <= available)
+            return 0;
+        setGrayscale(rendererPtr, 255);
+        drawRectangle(rendererPtr, right - width - 4, 20, width + 8, 19);
+        return 20;
+    };
     if (lichess.game.active && lichess.game.meta.clockInitial <= 0) {
         const char *text = lichessOwnTurn() ? "Your move" : "Waiting for opponent";
         if (systemTextWidth(text) > available && !lichessOwnTurn())
             text = "Their move";
+        const int width = systemTextWidth(text);
+        const int top = clockTop(width);
         setGrayscale(rendererPtr, 0);
-        drawSystemText(rendererPtr, right - systemTextWidth(text), textY, text);
+        drawSystemText(rendererPtr, right - width, top + textY, text);
         return;
     }
     if (!lichess.game.onlineSession || lichess.game.meta.clockInitial <= 0)
@@ -803,6 +813,8 @@ void Application::renderLichessClocks() {
     const bool showColors =
         systemTextWidth("White " + whiteClock) + systemTextWidth("Black " + blackClock) + 16 <=
         available;
+    const int top =
+        showColors ? 0 : clockTop(systemTextWidth(whiteClock) + systemTextWidth(blackClock) + 8);
     for (bool white : {false, true}) {
         std::string text = showColors ? (white ? "White " : "Black ") : "";
         text += white ? whiteClock : blackClock;
@@ -811,10 +823,10 @@ void Application::renderLichessClocks() {
         bool active = lichess.game.active && (gameState.session.game.position.side == 0) == white;
         if (active) {
             setGrayscale(rendererPtr, 0);
-            drawRectangle(rendererPtr, left - 3, 1, width + 6, 17);
+            drawRectangle(rendererPtr, left - 3, top + 1, width + 6, 17);
         }
         setGrayscale(rendererPtr, active ? 255 : 0);
-        drawSystemText(rendererPtr, left, textY, text.c_str());
+        drawSystemText(rendererPtr, left, top + textY, text.c_str());
         right = left - (showColors ? 16 : 8);
     }
 }

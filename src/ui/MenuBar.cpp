@@ -8,9 +8,8 @@
 
 namespace {
     constexpr int kMenuWidth = 250;
-    constexpr int kHeadingX[] = {30, 70, 110, 178, 8, 30, 324, 264, 324, 224};
-    // Keep room for both Lichess clocks on the single-board canvas.
-    constexpr int kHeadingWidth[] = {40, 40, 68, 46, 18, 160, 60, 60, 60, 40};
+    constexpr int kHeadingX[] = {30, 70, 110, 178, 8, 30, 324, 264, 324, 224, 384};
+    constexpr int kHeadingWidth[] = {40, 40, 68, 46, 18, 160, 60, 60, 60, 40, 44};
 } // namespace
 
 MenuBar::MenuBar(Entries entries) : entries(std::move(entries)) {

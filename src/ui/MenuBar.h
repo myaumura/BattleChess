@@ -10,6 +10,7 @@ struct SDL_Renderer;
 class MenuBar {
   public:
     static constexpr int kViewMenu = 9, kAnimationSpeedItem = 0;
+    static constexpr int kDebugMenu = 10;
 
     struct Entries {
         std::function<const OriginalMenu &(int)> resource;

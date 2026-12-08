@@ -1,5 +1,7 @@
 #include "core/ApplicationInternal.h"
 #include "drawing/HintOutline.h"
+#include "ui/components/MacBitmapFont.h"
+#include <string>
 
 void Application::toggleFullscreen() {
     bool on = !window.fullscreen();
@@ -62,7 +64,23 @@ const recoveredCore::Position &Application::flatViewPosition() const {
 }
 
 void Application::renderBoard() {
-    boardRenderer.draw(boardLayout, ui.flat,
+    std::optional<BoardRenderer::PerspectiveContent> perspective;
+    const auto &session = gameState.session;
+    const bool animatedScene =
+        animation.busy() || session.promotionWalk || session.mateAnimationDone;
+    if (!ui.flat && !ui.editing && !gameState.hint && !idle.current() &&
+        (animatedScene ? !animation.scene.flat : !session.pending)) {
+        auto &content = perspective.emplace();
+        if (animatedScene)
+            content.moving = animation.perspectiveFrame();
+        else
+            recoveredCore::setupDisplayBoard(&session.game.position, content.pieces.data());
+        content.sceneRevision = animation.sceneRevision();
+        content.selected = session.selected;
+        content.rotated = boardLayout.rotated3D();
+        content.coordinates = ui.showCoordinates;
+    }
+    boardRenderer.draw(boardLayout, ui.flat, perspective,
                        [this](bool flat, bool primary) { renderBoardView(flat, primary); });
 }
 
@@ -122,6 +140,27 @@ void Application::captureScreenshot() {
     }
 }
 
+void Application::renderFps() {
+    if (!fps)
+        return;
+    const std::string label = fps->rate >= 0 ? std::to_string(fps->rate) + " FPS" : "-- FPS";
+    const int height = chicago_available ? chicago_ascent + chicago_descent : 8;
+    setGrayscale(rendererPtr, 255);
+    drawRectangle(rendererPtr, 4, 24, systemTextWidth(label) + 8, height + 4);
+    setGrayscale(rendererPtr, 0);
+    drawSystemText(rendererPtr, 8, 26, label.c_str());
+}
+
+void Application::recordPresentedFrame(Uint64 now) {
+    ++fps->presents;
+    const Uint64 elapsed = now - fps->startedAt;
+    if (elapsed >= 500) {
+        fps->rate = int((1000ULL * fps->presents + elapsed / 2) / elapsed);
+        fps->presents = 0;
+        fps->startedAt = now;
+    }
+}
+
 void Application::render(bool saveScreenshot) {
     if (drawingFrame)
         return;
@@ -151,9 +190,12 @@ void Application::render(bool saveScreenshot) {
     applyLayout(false);
     renderBoard();
     renderBelowBoard();
+    renderFps();
     renderMenus();
     renderDialogs();
     if (saveScreenshot)
         captureScreenshot();
     require(SDL_RenderPresent(rendererPtr), "Present");
+    if (fps)
+        recordPresentedFrame(SDL_GetTicks());
 }

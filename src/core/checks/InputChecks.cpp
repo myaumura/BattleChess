@@ -27,6 +27,7 @@ class Application::InputChecks {
     void checkUnavailableAndOutsideMenuItems();
     void checkStickyMenuNavigation();
     void checkStickySpeedMenu(const SpeedMenu &menu);
+    void checkFpsMenu();
 };
 
 void Application::InputChecks::checkCustomCursors() {
@@ -116,6 +117,27 @@ void Application::InputChecks::checkMenuTracking() {
     checkUnavailableAndOutsideMenuItems();
     checkStickyMenuNavigation();
     checkStickySpeedMenu(speedMenu);
+    checkFpsMenu();
+}
+
+void Application::InputChecks::checkFpsMenu() {
+    const int heading = MenuBar::headingX(kDebugMenu);
+    const int item = MenuBar::popupLeft(kDebugMenu, app.boardLayout.viewWidth()) + 16;
+    auto toggle = [&] {
+        app.handlePointerPress(heading, 6);
+        app.handlePointerRelease(item, 26);
+    };
+    assert(!app.fps && app.menuBar.headingAt(heading, 6) == kDebugMenu);
+    toggle();
+    assert(app.fps && app.menuChecked(kDebugMenu, kShowFpsItem));
+    const Uint64 start = app.fps->startedAt;
+    for (unsigned frame = 1; frame < 30; ++frame)
+        app.recordPresentedFrame(start + 16 * frame);
+    assert(app.fps->rate < 0);
+    app.recordPresentedFrame(start + 500);
+    assert(app.fps->rate == 60 && app.fps->presents == 0);
+    toggle();
+    assert(!app.fps && !app.menuChecked(kDebugMenu, kShowFpsItem));
 }
 
 void Application::InputChecks::checkHeldMenuNavigation() {

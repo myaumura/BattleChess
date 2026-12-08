@@ -11,6 +11,9 @@ void Application::handleEvent(const SDL_Event &e) {
         requestQuit();
     if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
         applyLayout(false);
+    if ((e.type == SDL_EVENT_RENDER_TARGETS_RESET || e.type == SDL_EVENT_RENDER_DEVICE_RESET) &&
+        e.render.windowID == window.id())
+        boardRenderer.resetPerspectiveTarget();
     if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         ui.dialogButton.cancel();
         menuBar.close();

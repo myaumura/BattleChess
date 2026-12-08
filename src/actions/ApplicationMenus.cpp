@@ -39,6 +39,11 @@ const OriginalMenu &Application::menuResource(int index) {
         static constexpr OriginalMenu view{0, "View", items, int(std::size(items))};
         return view;
     }
+    if (index == kDebugMenu) {
+        static constexpr OriginalItem items[] = {{"Show FPS", 0}};
+        static constexpr OriginalMenu debug{0, "Debug", items, int(std::size(items))};
+        return debug;
+    }
     static constexpr int menuIds[] = {401, 402, 403, 404, 400, 405, 406};
     for (auto &m : original_menus)
         if (m.id == menuIds[index])
@@ -54,6 +59,8 @@ bool Application::menuItemEnabled(int m, int item) {
         return false;
     if (ui.editing)
         return m == 5 && item >= 0 && item < 3;
+    if (m == kDebugMenu)
+        return item == kShowFpsItem;
     if (m == kLichessMenu)
         return lichessMenuVisible() && lichessItemEnabled(item);
     if (m == kActionsMenu)
@@ -95,6 +102,13 @@ void Application::performMenuAction(int m, int item) {
         return;
     // HANDLEME 0x10604 clears menu highlighting for both MenuSelect and MenuKey.
     menuBar.close();
+    if (m == kDebugMenu) {
+        if (fps)
+            fps.reset();
+        else
+            fps = FpsSample{SDL_GetTicks()};
+        return;
+    }
     if (m == 0) {
         if (item == 0) {
             ui.alertId = 402;
@@ -292,6 +306,7 @@ bool Application::menuChecked(int menu, int item) const {
                           item == 5 + gameState.settings.blackPlayer)) ||
            (menu == 3 && item == gameState.settings.level) ||
            (menu == 6 && item == 2 && gameState.autoAnswer) ||
+           (menu == kDebugMenu && item == kShowFpsItem && fps.has_value()) ||
            (menu == kViewMenu && item == kBothBoardsItem && ui.bothBoards) ||
            (menu == kViewMenu && item == kRotateItem && ui.rotateFlat) ||
            (menu == kViewMenu && item == kAutoRotateItem && ui.autoRotate) ||

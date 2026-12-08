@@ -1,6 +1,7 @@
 #include "core/ApplicationInternal.h"
 #include "util/PGNImport.h"
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 #include <utility>
 
@@ -19,6 +20,7 @@ class Application::BoardChecks {
     void checkBothBoards();
     void checkResizeRedraw(int dualWidth, int dualHeight);
     void checkMoveAcrossBoards();
+    void checkAnimatedPerspectivePixels();
     void checkSetupRestoresBothBoards();
     void checkMovePanel();
     void loadPanelGame(const std::string &text);
@@ -42,6 +44,7 @@ class Application::BoardChecks {
     void checkWideDualLayout();
     void checkZoomedDualLayout();
     void checkZoomedPerspectiveHitTests();
+    void checkPerspectiveCache();
 };
 
 void Application::BoardChecks::run() {
@@ -161,12 +164,39 @@ void Application::BoardChecks::checkMoveAcrossBoards() {
     const recoveredCore::Position &during = app.flatViewPosition();
     if (!app.animation.busy() || during.board[0x14].piece != 6 || during.board[0x34].piece)
         throw std::runtime_error("Flat view advanced before the animation finished");
-    app.renderBoard();
+    checkAnimatedPerspectivePixels();
     app.animation.finishImmediately();
     const recoveredCore::Position &after = app.flatViewPosition();
     if (after.board[0x14].piece || after.board[0x34].piece != 6)
         throw std::runtime_error("Flat view did not follow the finished move");
     app.renderBoard();
+}
+
+void Application::BoardChecks::checkAnimatedPerspectivePixels() {
+    auto read = [&] {
+        Surface pixels(SDL_RenderReadPixels(app.rendererPtr, nullptr), SDL_DestroySurface);
+        require(bool(pixels), "Read animated board");
+        Surface rgba(SDL_ConvertSurface(pixels.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+        require(bool(rgba), "Convert animated board pixels");
+        return rgba;
+    };
+    app.renderBoard();
+    for (int step = 0; step < 3; ++step) {
+        app.animation.tick(app.animation.scene.previousTicks + 6);
+        app.renderBoard();
+    }
+    const auto partial = read();
+    app.boardRenderer.resetPerspectiveTarget();
+    app.renderBoard();
+    const auto full = read();
+    if (partial->w != full->w || partial->h != full->h)
+        fail("animated board dimensions changed after repainting");
+    for (int y = 0; y < full->h; ++y) {
+        const auto *updated = static_cast<const uint8_t *>(partial->pixels) + y * partial->pitch;
+        const auto *reference = static_cast<const uint8_t *>(full->pixels) + y * full->pitch;
+        if (std::memcmp(updated, reference, size_t(full->w) * 4) != 0)
+            fail("partial repaint changed animated board pixels");
+    }
 }
 
 void Application::BoardChecks::checkSetupRestoresBothBoards() {
@@ -618,6 +648,7 @@ void Application::BoardChecks::checkZoomedDualLayout() {
                 20 + app.boardLayout.perspectiveRect().h + app.boardLayout.extraHeight())
             fail("zoomed 3D board layout");
         checkZoomedPerspectiveHitTests();
+        checkPerspectiveCache();
         // Under the 2D board is the panel, not the 3D board: a move there is clickable.
         auto tokens =
             app.moveList.tokens(app.gameState.session, app.boardLayout.panelGeometry().moveArea());
@@ -651,6 +682,64 @@ void Application::BoardChecks::checkZoomedPerspectiveHitTests() {
     }
     if (layout.boardSquareAt(10, 20 + layout.perspectiveRect().h + 1) != -1)
         fail("below the zoomed 3D board");
+}
+
+void Application::BoardChecks::checkPerspectiveCache() {
+    BoardRenderer board(app.rendererPtr, app.background);
+    unsigned perspectiveDraws = 0;
+    unsigned flatDraws = 0;
+    SDL_Rect perspectiveClip{};
+    auto draw = [&](const std::optional<BoardRenderer::PerspectiveContent> &content) {
+        board.draw(app.boardLayout, false, content, [&](bool flat, bool) {
+            if (flat)
+                ++flatDraws;
+            else {
+                ++perspectiveDraws;
+                require(SDL_GetRenderClipRect(app.rendererPtr, &perspectiveClip),
+                        "Read board clip");
+            }
+        });
+    };
+    BoardRenderer::PerspectiveContent content{};
+    draw(content);
+    draw(content);
+    if (perspectiveDraws != 1 || flatDraws != 2)
+        fail("unchanged perspective board was redrawn");
+    content.coordinates = true;
+    draw(content);
+    draw(std::nullopt);
+    draw(content);
+    board.resetPerspectiveTarget();
+    draw(content);
+    if (perspectiveDraws != 5 || flatDraws != 6)
+        fail("perspective cache did not refresh after a change, animation, or target reset");
+
+    auto &frame = content.moving.emplace();
+    frame.fadingSprite = -1;
+    frame.fadePhase = -1;
+    const auto blank = frame;
+    frame.sprites[0].visible = 1;
+    frame.sprites[0].x = frame.sprites[0].y = 160;
+    const SDL_Rect original = frame.damageSince(blank);
+    draw(content);
+    frame.sprites[0].x += 10;
+    draw(content);
+    const SDL_Rect swept{original.x, original.y, original.w + 10, original.h};
+    if (SDL_RectEmpty(&original) || !SDL_RectsEqual(&perspectiveClip, &swept))
+        fail("sprite movement did not clip redraws to both bounds");
+    draw(content);
+    if (perspectiveDraws != 7)
+        fail("identical animation frame was redrawn");
+    frame.fadingSprite = 0;
+    frame.fadePhase = 0;
+    draw(content);
+    const SDL_Rect moved{original.x + 10, original.y, original.w, original.h};
+    if (!SDL_RectsEqual(&perspectiveClip, &moved))
+        fail("fade did not invalidate its sprite bounds");
+    frame.sprites[0].visible = 0;
+    draw(content);
+    if (perspectiveDraws != 9 || !SDL_RectsEqual(&perspectiveClip, &moved))
+        fail("hidden sprite did not restore its previous bounds");
 }
 
 void Application::checkBoards() {

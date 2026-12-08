@@ -20,6 +20,7 @@
 #include "native/SavedGame.h"
 #include "original.hpp"
 #include <array>
+#include <optional>
 
 struct ApplicationOptions {
     fs::path data, screenshotPath;
@@ -63,6 +64,12 @@ class Application {
     int presentedWidth = 0, presentedHeight = 0;
     int presentedOutputWidth = 0, presentedOutputHeight = 0;
     bool drawingFrame = false;
+    struct FpsSample {
+        Uint64 startedAt;
+        unsigned presents = 0;
+        int rate = -1;
+    };
+    std::optional<FpsSample> fps;
     MoveList moveList;
     MenuBar menuBar{{
         [this](int menu) -> const OriginalMenu & { return menuResource(menu); },
@@ -93,6 +100,7 @@ class Application {
 
     // Menus
     static constexpr int kActionsMenu = 7, kLichessMenu = 8, kViewMenu = MenuBar::kViewMenu;
+    static constexpr int kDebugMenu = MenuBar::kDebugMenu, kShowFpsItem = 0;
     static constexpr int kExportPgnItem = 0, kImportPgnItem = 1, kExportGifItem = 2;
     static constexpr int kAnimationSpeedItem = MenuBar::kAnimationSpeedItem;
     static constexpr int kBothBoardsItem = 1, kFullScreenItem = 2;
@@ -180,6 +188,8 @@ class Application {
     void renderBoardView(bool viewFlat, bool primary);
     void renderMenus();
     void renderDialogs();
+    void renderFps();
+    void recordPresentedFrame(Uint64 now);
     void captureScreenshot();
 
     // Lichess online play (ApplicationLichess.cpp).
