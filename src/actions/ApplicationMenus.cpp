@@ -55,29 +55,32 @@ const OriginalMenu &Application::menuResource(int index) {
 /* Native menu availability; no direct original entry point. Protect modal
  * transitions while allowing force/cancel commands during asynchronous search. */
 bool Application::menuItemEnabled(int m, int item) {
+    const bool playingMove = animation.busy() || gameState.session.pending;
     if (modem.busy() || ui.fileWaiting || ui.alertId || ui.textDialog.open || lichess.lobby.open ||
-        animation.busy() || gameState.session.pending || !gameState.session.promotion.empty())
+        (!playingMove && !gameState.session.promotion.empty()))
         return false;
     if (ui.editing)
         return m == 5 && item >= 0 && item < 3;
     if (m == kDebugMenu)
         return item == kShowFpsItem;
+    if (m == kViewMenu) {
+        const bool boardAid = item == kCoordinatesItem || item == kCapturedItem ||
+                              item == kLegalMovesItem;
+        const bool rotate = item == kAutoRotateItem || item == kRotate3DItem ||
+                            (item == kRotateItem && !ui.autoRotate);
+        return boardAid || (!playingMove && rotate) || item == kFullScreenItem ||
+               (item == kIdleAnimationsItem && !lichess.game.active) ||
+               ((item == kAnimationSpeedItem || (item == kBothBoardsItem && !playingMove)) &&
+                (lichess.game.active || !computer.busy()));
+    }
+    if (playingMove)
+        return (m == 0 && item == 6) || (m == 2 && item == 0);
     if (m == kLichessMenu)
         return lichessMenuVisible() && lichessItemEnabled(item);
     if (m == kActionsMenu)
         return item == kExportPgnItem ||
                (!lichess.game.active &&
                 (item == kImportPgnItem || (item == kExportGifItem && !computer.busy())));
-    if (m == kViewMenu) {
-        const bool boardAid = item == kCoordinatesItem || item == kCapturedItem ||
-                              item == kLegalMovesItem ||
-                              (item == kRotateItem && !ui.autoRotate) || item == kAutoRotateItem ||
-                              item == kRotate3DItem;
-        return boardAid || item == kFullScreenItem ||
-               (item == kIdleAnimationsItem && !lichess.game.active) ||
-               ((item == kAnimationSpeedItem || item == kBothBoardsItem) &&
-                (lichess.game.active || !computer.busy()));
-    }
     // Keep engine assistance and commands that change the position off during online play.
     if (lichess.game.active)
         return (m == 0 && item == 6) || (m == 2 && (item == 0 || (item == 1 && !ui.bothBoards))) ||

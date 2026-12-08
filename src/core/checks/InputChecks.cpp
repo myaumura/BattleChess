@@ -1,4 +1,5 @@
 #include "core/ApplicationInternal.h"
+#include "util/PGNImport.h"
 #include <cassert>
 #include <cstring>
 
@@ -26,7 +27,8 @@ class Application::InputChecks {
     void checkHeldSpeedMenu(const SpeedMenu &menu);
     void checkUnavailableAndOutsideMenuItems();
     void checkStickyMenuNavigation();
-    void checkStickySpeedMenu(const SpeedMenu &menu);
+    void checkStickySpeedMenu(const SpeedMenu &menu, int choice = 4);
+    void checkMenusDuringAnimation(const SpeedMenu &menu);
     void checkFpsMenu();
 };
 
@@ -117,6 +119,8 @@ void Application::InputChecks::checkMenuTracking() {
     checkUnavailableAndOutsideMenuItems();
     checkStickyMenuNavigation();
     checkStickySpeedMenu(speedMenu);
+    app.animation.speed = speedBefore;
+    checkMenusDuringAnimation(speedMenu);
     checkFpsMenu();
 }
 
@@ -293,20 +297,69 @@ void Application::InputChecks::checkStickyMenuNavigation() {
     assert(app.menuBar.selection().menu == -1 && !app.menuBar.isSticky() && !app.ui.alertId);
 }
 
-void Application::InputChecks::checkStickySpeedMenu(const SpeedMenu &menu) {
+void Application::InputChecks::checkStickySpeedMenu(const SpeedMenu &menu, int choice) {
     // Click View, click Animation Speed, click a speed.
-    const double speedBefore = app.animation.speed;
     app.handlePointerPress(menu.viewHeading, 6);
     app.handlePointerRelease(menu.viewHeading, 6);
     app.handlePointerPress(menu.speedItemX, menu.speedRow);
     app.handlePointerRelease(menu.speedItemX, menu.speedRow);
     assert(app.menuBar.selection().menu == kViewMenu &&
            app.menuBar.selection().item == kAnimationSpeedItem);
-    const int doubleSpeedRow = menu.speedRow + 4 * 18;
-    app.handlePointerPress(menu.speedChoiceX, doubleSpeedRow);
-    app.handlePointerRelease(menu.speedChoiceX, doubleSpeedRow);
-    assert(app.menuBar.selection().menu == -1 && app.animation.speed == 2.0);
-    app.animation.speed = speedBefore;
+    app.render(false);
+    const int choiceRow = menu.speedRow + choice * 18;
+    app.handlePointerPress(menu.speedChoiceX, choiceRow);
+    app.handlePointerRelease(menu.speedChoiceX, choiceRow);
+    assert(app.menuBar.selection().menu == -1 && app.animation.speed == 1 + choice * 0.25);
+}
+
+void Application::InputChecks::checkMenusDuringAnimation(const SpeedMenu &menu) {
+    const auto fight = importPgn("1. e4 d5 2. exd5 *");
+    assert(fight.error.empty() && fight.moves.size() == 3);
+    auto savedSession = app.gameState.session;
+    const bool savedFlat = app.ui.flat;
+    const bool savedFast = app.animation.fast, savedSound = app.animation.soundEnabled;
+    const double savedSpeed = app.animation.speed;
+    app.gameState.session = GameSession();
+    for (size_t i = 0; i < fight.moves.size(); ++i)
+        assert(app.gameState.session.apply(fight.moves[i], i == 2));
+
+    assert(app.gameState.session.pending && !app.menuItemEnabled(1, 1));
+    checkStickySpeedMenu(menu);
+    app.animation.fast = app.animation.soundEnabled = false;
+    app.ui.flat = false;
+    app.syncAnimation();
+    assert(app.animation.busy() && !app.animation.scene.flat);
+    uint32_t ticks = app.animation.scene.previousTicks + 18;
+    app.animation.tick(ticks);
+    checkStickySpeedMenu(menu, 0);
+    ticks += 6;
+    app.animation.tick(ticks);
+    assert(app.animation.scene.previousTicks == ticks);
+
+    for (int step = 0; step < 1000 && app.animation.busy() &&
+                       app.animation.perspectiveFrame().fadePhase < 0; ++step) {
+        ticks += 6;
+        app.animation.tick(ticks);
+    }
+    assert(app.animation.busy() && app.animation.perspectiveFrame().fadePhase == 0);
+
+    app.lichess.game.active = true;
+    checkStickySpeedMenu(menu);
+    app.lichess.game.active = false;
+    assert(app.animation.busy() && app.animation.perspectiveFrame().fadePhase == 0);
+    app.animation.tick(ticks + 4);
+    assert(app.animation.perspectiveFrame().fadePhase == 0);
+    app.animation.tick(ticks + 5);
+    assert(app.animation.perspectiveFrame().fadePhase == 1);
+    app.animation.finishImmediately();
+    assert(!app.animation.busy() && app.animation.perspectiveFrame().fadePhase < 0);
+
+    app.animation.cancel();
+    app.animation.fast = savedFast;
+    app.animation.soundEnabled = savedSound;
+    app.animation.speed = savedSpeed;
+    app.ui.flat = savedFlat;
+    app.gameState.session = savedSession;
 }
 
 void Application::checkCustomCursors() {

@@ -184,10 +184,6 @@ void Application::handlePointerPress(int x, int y) {
         lichessPromptPress(x, y);
         return;
     }
-    // Online: a click never waits for an animation; it finishes it and carries on.
-    if (lichess.game.active && !ui.alertId && !ui.textDialog.open &&
-        (animation.busy() || (gameState.session.pending && !gameState.session.promotionWalk)))
-        finishLichessAnimation();
     if (ui.textDialog.open) {
         const auto &dialog =
             *findResourceDialog(ui.textDialog.resourceId, ResourceDialogKind::dialog);
@@ -215,6 +211,13 @@ void Application::handlePointerPress(int x, int y) {
         lichessLobbyPress(x, y);
         return;
     }
+    const bool playingMove = animation.busy() || gameState.session.pending;
+    if ((playingMove || gameState.session.promotion.empty()) &&
+        menuBar.press(x, y, boardLayout.viewWidth()))
+        return;
+    // Online board input can skip playback so the player can use their clock.
+    if (lichess.game.active && playingMove)
+        finishLichessAnimation();
     if (animation.busy() || gameState.session.pending)
         return;
     if (!gameState.session.promotion.empty()) {
@@ -234,8 +237,6 @@ void Application::handlePointerPress(int x, int y) {
                 }
         return;
     }
-    if (menuBar.press(x, y, boardLayout.viewWidth()))
-        return;
     if (boardLayout.dualView()) {
         const BoardLayout::PanelGeometry panel = boardLayout.panelGeometry();
         if (x >= panel.left && y >= panel.top && y < panel.top + panel.height) {

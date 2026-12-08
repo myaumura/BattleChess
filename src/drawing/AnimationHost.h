@@ -68,13 +68,9 @@ class AnimationHost {
     // Native recording hook: when set, each of the sixteen fade phases calls it instead of
     // presenting to the window, so offscreen exports capture the disappearance.
     std::function<void()> fadeFrame;
-    // Native presentation hook: when set, each live fade phase redraws the whole window
-    // through it (so zoomed layouts stay intact) instead of drawing only the scene.
-    std::function<void()> presentFrame;
 
   private:
     // SDL resources and extracted animation data.
-    SDL_Renderer *renderer;
     SDL_AudioStream *audio = nullptr;
     std::filesystem::path assets;
     AnimationRenderer animationRenderer;
@@ -108,7 +104,7 @@ class AnimationHost {
     void playSound(unsigned soundIndex, int parameter);
     void startSoundStream(const std::vector<uint8_t> &raw, int parameter);
     void shuffleFadeMasks();
-    void presentFadeFrame();
+    void advanceFade();
 
     // Callbacks bound to the recovered C animation runtime.
     static animation::BCAnimClip clip(void *context, int group, int sequence);

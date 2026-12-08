@@ -4,6 +4,7 @@
 #include "original.hpp"
 #include "Presentation.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -12,12 +13,7 @@
 #include <cstring>
 
 namespace {
-    // Native platform adapter (no direct original address): report an SDL operation failure to the
-    // host.
-    void checkSDL(bool ok, const char *what) {
-        if (!ok)
-            throw std::runtime_error(std::string(what) + ": " + SDL_GetError());
-    }
+    constexpr int kFadePhaseTicks = 10; // Roughly 167 ms at 60 Hz.
 
     // Native platform adapter (no direct original address): resolve a recovered animation group and
     // sequence in the generated catalog.
@@ -46,8 +42,7 @@ std::vector<uint8_t> AnimationHost::readAsset(const std::filesystem::path &path)
 AnimationHost::AnimationHost(SDL_Renderer *rendererPtr, const BackgroundRenderer &background,
                              const std::filesystem::path &assetsPath,
                              const std::filesystem::path &pixelFile, uint32_t &sharedRandomState)
-    : renderer(rendererPtr), assets(assetsPath),
-      animationRenderer(rendererPtr, background, readAsset(pixelFile)),
+    : assets(assetsPath), animationRenderer(rendererPtr, background, readAsset(pixelFile)),
       randomState(sharedRandomState) {
     for (int i = 0; i < 16; ++i)
         fadeMasks[i] = uint16_t(animation_fade_masks[i]);
@@ -225,20 +220,39 @@ void AnimationHost::configureCombatRole(int role, int role0Type, int role1Type) 
 void AnimationHost::tick(uint32_t ticks) {
     if (!running)
         return;
-    // Native speed control: retain HANDLEAL's original six-tick gate at 1x.
-    uint64_t passes = 1;
     const double rate = playbackSpeed();
-    if (!fast && rate > 1) {
-        pendingTicks += uint32_t(ticks - previousHostTicks) * rate;
+    const uint32_t elapsed = ticks - previousHostTicks;
+    previousHostTicks = ticks;
+    if (fadingSprite >= 0) {
+        // Yield between fade phases so the SDL loop can handle input and redraw the menus.
+        if (!fast)
+            pendingTicks += elapsed * rate;
+        if (fast || pendingTicks >= kFadePhaseTicks) {
+            advanceFade();
+            pendingTicks = fadingSprite < 0 ? 0 : std::fmod(pendingTicks, kFadePhaseTicks);
+        }
+        return;
+    }
+    // Native speed control: retain HANDLEAL's original six-tick gate at 1x.
+    const bool accelerated = !fast && rate > 1;
+    uint64_t passes = 1;
+    if (accelerated) {
+        pendingTicks += elapsed * rate;
         passes = uint64_t(pendingTicks / 6);
         pendingTicks -= passes * 6;
     }
-    previousHostTicks = ticks;
     while (running && passes) {
         --passes;
-        int result = animation::step(&scene, fast || rate == 1 ? ticks : scene.previousTicks + 6);
+        int result = animation::step(&scene, accelerated ? scene.previousTicks + 6 : ticks);
+        // Anchor the gate to wall time so selecting 1x can resume on the next host step.
+        if (accelerated)
+            scene.previousTicks = ticks;
         if (result < 0)
             throw std::runtime_error("Original animation runtime rejected data");
+        if (fadingSprite >= 0) {
+            pendingTicks = 0;
+            return;
+        }
         if (result == 1) {
             if (++moveIndex < moveCount)
                 plan(true);
@@ -272,6 +286,7 @@ void AnimationHost::cancel() {
     running = false;
     ready = false;
     moveCount = 0;
+    fadingSprite = fadePhase = -1;
     SDL_DestroyAudioStream(audio);
     audio = nullptr;
 }
@@ -330,29 +345,21 @@ game::BCMove AnimationHost::mirroredMove(game::BCMove move) {
     return move;
 }
 
-// Native platform adapter (no direct original address): render the sixteen-step disappearance
-// through SDL. Related FADESHAP starts at file offset 0xbc7a (tools/3rd-party/dump.log); host
-// timing and presentation are native.
+// Related FADESHAP starts at file offset 0xbc7a. Live playback begins here and advances in tick().
 void AnimationHost::fade(void *context, unsigned sprite) {
     auto &self = *static_cast<AnimationHost *>(context);
     if (sprite >= 32)
         throw std::runtime_error("Invalid fade sprite");
     self.shuffleFadeMasks();
     self.fadingSprite = int(sprite);
-    for (int fadePhase = 0; fadePhase < 16; ++fadePhase) {
-        self.fadePhase = fadePhase;
-        self.scene.sprites[sprite].order = ++self.scene.order;
-        if (self.fadeFrame)
-            self.fadeFrame();
-        else if (!self.fast)
-            self.presentFadeFrame();
+    self.advanceFade();
+    if (self.fast || self.fadeFrame) {
+        while (self.fadingSprite >= 0) {
+            if (self.fadeFrame)
+                self.fadeFrame();
+            self.advanceFade();
+        }
     }
-    self.scene.sprites[sprite].visible = 0;
-    self.fadingSprite = -1;
-    self.fadePhase = -1;
-    // Fade playback already consumed its wall time; do not advance the graph again for it.
-    if (!self.fast && self.playbackSpeed() > 1)
-        self.previousHostTicks = uint32_t(SDL_GetTicks() * 60 / 1000);
 }
 
 void AnimationHost::shuffleFadeMasks() {
@@ -363,16 +370,11 @@ void AnimationHost::shuffleFadeMasks() {
     }
 }
 
-void AnimationHost::presentFadeFrame() {
-    auto begin = SDL_GetTicks();
-    if (presentFrame)
-        presentFrame();
-    else {
-        draw();
-        checkSDL(SDL_RenderPresent(renderer), "Fade present");
-    }
-    auto elapsed = SDL_GetTicks() - begin;
-    unsigned delay = unsigned(167 / playbackSpeed());
-    if (elapsed < delay)
-        SDL_Delay(delay - Uint32(elapsed));
+void AnimationHost::advanceFade() {
+    auto &sprite = scene.sprites[fadingSprite];
+    if (++fadePhase == int(std::size(fadeMasks))) {
+        sprite.visible = 0;
+        fadingSprite = fadePhase = -1;
+    } else
+        sprite.order = ++scene.order;
 }

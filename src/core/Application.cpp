@@ -110,8 +110,6 @@ Application::Application(const ApplicationOptions &options, ApplicationWindow &w
     fileEvent = registerFileDialogEvent();
     window.useApplicationCanvas();
     lichess.connection.offline = options.smoke;
-    // Fades redraw the whole window, so a zoomed 3D board and the panel stay in place.
-    animation.presentFrame = [this] { render(false); };
     ui.rotate3D = options.rotate3D;
     if (options.both)
         setBothBoards(true);
@@ -124,7 +122,6 @@ Application::Application(const ApplicationOptions &options, ApplicationWindow &w
 
 Application::~Application() {
     window.stopWatchingLiveResize();
-    animation.presentFrame = nullptr;
 }
 
 /* Quit 0x2cd4/0x3cbe: both native quit paths send the original modem line. */
