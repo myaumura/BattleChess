@@ -76,7 +76,8 @@ std::optional<SDL_Rect> BoardRenderer::perspectiveDamage(
     const std::optional<PerspectiveContent> &next) const {
     const auto &last = cachedPerspective;
     if (!next || !last || next->selected != last->selected || next->rotated != last->rotated ||
-        next->coordinates != last->coordinates || next->sceneRevision != last->sceneRevision)
+        next->coordinates != last->coordinates || next->sceneRevision != last->sceneRevision ||
+        next->moveMarkers != last->moveMarkers)
         return std::nullopt;
     if (next->moving && last->moving)
         return next->moving->damageSince(*last->moving);
@@ -137,6 +138,46 @@ void BoardRenderer::drawSelection(int square, bool flat, bool rotated, unsigned 
     line(bottomRightX - 1, bottom - 1, bottomLeftX + 1, bottom - 1);
     line(bottomLeftX + 1, bottom - 1, bottomLeftX + 1, bottom);
     line(bottomLeftX + 1, bottom, topLeftX + 1, top);
+}
+
+void BoardRenderer::drawMoveMarkers(const MoveMarkers &markers, bool flat, bool rotated) const {
+    constexpr int kDotRadius = 5;
+    constexpr int kRingRadius = 8;
+    constexpr int kRingHoleRadius = 4;
+    constexpr int kMaxPixels = (2 * kRingRadius + 1) * (2 * kRingRadius + 1);
+    const int *xs = flat ? flat_hit_x : perspective_hit_x;
+    const int *ys = flat ? flat_hit_y : perspective_hit_y;
+    for (int square = 0; square < 64; ++square) {
+        if (markers[square] == MoveMarker::none)
+            continue;
+        const int display = rotated ? 63 - square : square;
+        const int row = display / 8, column = display % 8;
+        const int top = row * 9 + column;
+        const int centerX = (xs[top] + xs[top + 1] + xs[top + 9] + xs[top + 10]) / 4;
+        const int centerY = 20 + (ys[row] + ys[row + 1]) / 2;
+        const bool capture = markers[square] == MoveMarker::capture;
+        const int radius = capture ? kRingRadius : kDotRadius;
+        const int hole = capture ? kRingHoleRadius : 0;
+        SDL_FPoint border[kMaxPixels], fill[kMaxPixels];
+        int borderCount = 0, fillCount = 0;
+        for (int dy = -radius; dy <= radius; ++dy) {
+            for (int dx = -radius; dx <= radius; ++dx) {
+                const int distanceSquared = dx * dx + dy * dy;
+                if (distanceSquared > radius * radius || distanceSquared < hole * hole)
+                    continue;
+                const SDL_FPoint pixel{float(centerX + dx), float(centerY + dy)};
+                if (distanceSquared > (radius - 1) * (radius - 1) ||
+                    (capture && distanceSquared < (hole + 1) * (hole + 1)))
+                    border[borderCount++] = pixel;
+                else
+                    fill[fillCount++] = pixel;
+            }
+        }
+        setGrayscale(renderer, 255);
+        require(SDL_RenderPoints(renderer, border, borderCount), "Move marker border");
+        setGrayscale(renderer, 0);
+        require(SDL_RenderPoints(renderer, fill, fillCount), "Move marker fill");
+    }
 }
 
 /* Native board coordinates; no original entry point. Small white tags keep the letters

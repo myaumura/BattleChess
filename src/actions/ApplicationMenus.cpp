@@ -35,7 +35,8 @@ const OriginalMenu &Application::menuResource(int index) {
         static constexpr OriginalItem items[] = {
             {"Animation Speed", 0}, {"Show Both Boards", 0},          {"Enter Full Screen", 0},
             {"Idle Animations", 0}, {"Show Coordinates", 0},          {"Show Captured Pieces", 0},
-            {"Rotate Board", 0},    {"Rotate for Player to Move", 0}, {"Rotate 3D Board Too", 0}};
+            {"Rotate Board", 0},    {"Rotate for Player to Move", 0}, {"Rotate 3D Board Too", 0},
+            {"Show Legal Moves", 0}};
         static constexpr OriginalMenu view{0, "View", items, int(std::size(items))};
         return view;
     }
@@ -69,6 +70,7 @@ bool Application::menuItemEnabled(int m, int item) {
                 (item == kImportPgnItem || (item == kExportGifItem && !computer.busy())));
     if (m == kViewMenu) {
         const bool boardAid = item == kCoordinatesItem || item == kCapturedItem ||
+                              item == kLegalMovesItem ||
                               (item == kRotateItem && !ui.autoRotate) || item == kAutoRotateItem ||
                               item == kRotate3DItem;
         return boardAid || item == kFullScreenItem ||
@@ -159,6 +161,8 @@ void Application::performMenuAction(int m, int item) {
             idle.setEnabled(!idle.enabled(), SDL_GetTicks());
         if (item == kCoordinatesItem)
             ui.showCoordinates = !ui.showCoordinates;
+        if (item == kLegalMovesItem)
+            ui.showLegalMoves = !ui.showLegalMoves;
         if (item == kRotateItem) {
             ui.rotateFlat = !ui.rotateFlat;
             gameState.session.selected = -1;
@@ -313,6 +317,7 @@ bool Application::menuChecked(int menu, int item) const {
            (menu == kViewMenu && item == kRotate3DItem && ui.rotate3D) ||
            (menu == kViewMenu && item == kCoordinatesItem && ui.showCoordinates) ||
            (menu == kViewMenu && item == kCapturedItem && ui.showCaptured) ||
+           (menu == kViewMenu && item == kLegalMovesItem && ui.showLegalMoves) ||
            (menu == kViewMenu && item == kIdleAnimationsItem && idle.enabled());
 }
 

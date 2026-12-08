@@ -106,6 +106,7 @@ class Application {
     static constexpr int kBothBoardsItem = 1, kFullScreenItem = 2;
     static constexpr int kIdleAnimationsItem = 3, kCoordinatesItem = 4, kCapturedItem = 5;
     static constexpr int kRotateItem = 6, kAutoRotateItem = 7, kRotate3DItem = 8;
+    static constexpr int kLegalMovesItem = 9;
     // Native Lichess menu rows.
     enum LichessItem {
         kLichessConnect = 0,
@@ -185,7 +186,8 @@ class Application {
     void applyLayout(bool resizeWindow);
     const recoveredCore::Position &flatViewPosition() const;
     void renderBoard();
-    void renderBoardView(bool viewFlat, bool primary);
+    void renderBoardView(bool viewFlat, bool primary,
+                         const BoardRenderer::MoveMarkers &moveMarkers);
     void renderMenus();
     void renderDialogs();
     void renderFps();

@@ -2,6 +2,8 @@
 
 BattleChess runs the recovered 1991 Macintosh game logic in a C++17 application using SDL3. The native port includes the original move rules, opening book and computer search, perspective and flat boards, movement and combat animations, sound effects, board setup, the 78-byte save format, and serial modem play.
 
+Turn on **View → Show Legal Moves** to see a selected piece's legal destinations in either board view. Dots mark moves to empty squares, and rings mark captures, including en passant. The setting is off by default. Press Escape to clear the selection.
+
 ## Native extensions
 
 **Moritz Lindner (@linde9821)** authored the fork changes below. The controls describe the current port.

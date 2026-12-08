@@ -18,8 +18,16 @@ class BoardRenderer {
         : renderer(renderer), textures(renderer), background(background) {
     }
 
+    enum class MoveMarker : uint8_t {
+        none,
+        quiet,
+        capture,
+    };
+    using MoveMarkers = std::array<MoveMarker, 64>;
+
     struct PerspectiveContent {
         std::array<uint8_t, 64> pieces;
+        MoveMarkers moveMarkers;
         uint64_t sceneRevision;
         int selected;
         bool rotated;
@@ -33,6 +41,7 @@ class BoardRenderer {
               const std::function<void(bool, bool)> &drawContents);
     void resetPerspectiveTarget();
     void drawSelection(int square, bool flat, bool rotated, unsigned pen = 0) const;
+    void drawMoveMarkers(const MoveMarkers &markers, bool flat, bool rotated) const;
     void drawCoordinates(bool flat, bool rotated) const;
 
   private:

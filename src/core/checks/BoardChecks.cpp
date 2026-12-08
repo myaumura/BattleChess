@@ -1,6 +1,7 @@
 #include "core/ApplicationInternal.h"
 #include "util/PGNImport.h"
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -19,6 +20,7 @@ class Application::BoardChecks {
     void checkBoardInteraction();
     void checkBothBoards();
     void checkResizeRedraw(int dualWidth, int dualHeight);
+    void checkLegalMoveMarkers();
     void checkMoveAcrossBoards();
     void checkAnimatedPerspectivePixels();
     void checkSetupRestoresBothBoards();
@@ -103,6 +105,7 @@ void Application::BoardChecks::checkBothBoards() {
         throw std::runtime_error("Both-boards layout failed");
     checkResizeRedraw(dualWidth, dualHeight);
     checkMoveAcrossBoards();
+    checkLegalMoveMarkers();
     checkSetupRestoresBothBoards();
 }
 
@@ -137,6 +140,114 @@ void Application::BoardChecks::checkResizeRedraw(int dualWidth, int dualHeight) 
             "Read margin pixel");
     if (red != 255 || green != 255 || blue != 255)
         throw std::runtime_error("Resized window has a black margin");
+}
+
+void Application::BoardChecks::checkLegalMoveMarkers() {
+    auto point = [&](bool flat, int square, int offset = 0) {
+        const bool rotated = flat ? app.boardLayout.rotatedFlat() : app.boardLayout.rotated3D();
+        const int display = rotated ? 63 - square : square;
+        const int row = display / 8, col = display % 8;
+        const int *xs = flat ? flat_hit_x : perspective_hit_x;
+        const int *ys = flat ? flat_hit_y : perspective_hit_y;
+        const int zoom = flat ? 1 : app.boardLayout.zoom();
+        const int left = flat ? app.boardLayout.flatViewOrigin() - BoardLayout::kFlatViewLeft : 0;
+        const int centerX = (xs[row * 9 + col] + xs[row * 9 + col + 1] +
+                             xs[(row + 1) * 9 + col] + xs[(row + 1) * 9 + col + 1]) / 4;
+        return SDL_Point{left + zoom * (centerX + offset),
+                         20 + zoom * ((ys[row] + ys[row + 1]) / 2)};
+    };
+    auto select = [&](int square) {
+        const auto p = point(false, square);
+        app.handlePointerPress(p.x, p.y);
+    };
+    auto readBoard = [&]() {
+        app.renderBoard();
+        Surface pixels(SDL_RenderReadPixels(app.rendererPtr, nullptr), SDL_DestroySurface);
+        require(bool(pixels), "Read legal move markers");
+        return pixels;
+    };
+    loadBoardAidsGame("1. e4 a6 2. e5 d5 *");
+    auto reference = readBoard();
+    auto check = [&](int quiet, int capture, int illegal) {
+        const auto pixels = readBoard();
+        float sx, sy;
+        require(SDL_GetRenderScale(app.rendererPtr, &sx, &sy), "Read board scale");
+        auto pixel = [&](SDL_Surface *surface, bool flat, int square, int offset) {
+            const auto p = point(flat, square, offset);
+            std::array<Uint8, 3> rgb;
+            require(SDL_ReadSurfacePixel(surface, int(p.x * sx), int(p.y * sy),
+                                         &rgb[0], &rgb[1], &rgb[2], nullptr),
+                    "Read legal move marker pixel");
+            return rgb;
+        };
+        constexpr std::array<Uint8, 3> black{0, 0, 0}, white{255, 255, 255};
+        for (bool flat : {false, true}) {
+            auto color = [&](int square, int offset) {
+                return pixel(pixels.get(), flat, square, offset);
+            };
+            auto pixelChanged = [&](int square, int offset) {
+                return color(square, offset) != pixel(reference.get(), flat, square, offset);
+            };
+            auto changed = [&](int square) {
+                for (int offset = -8; offset <= 8; ++offset)
+                    if (pixelChanged(square, offset))
+                        return true;
+                return false;
+            };
+            if (quiet >= 0 && (!changed(quiet) || color(quiet, 0) != black ||
+                               color(quiet, 5) != white))
+                fail("legal move is missing its monochrome dot");
+            if (capture >= 0 && (!changed(capture) || pixelChanged(capture, 0) ||
+                                 color(capture, 6) != black || color(capture, 8) != white))
+                fail("legal capture is missing its monochrome ring");
+            if (changed(illegal))
+                fail("a stale or illegal destination is marked");
+        }
+    };
+
+    const int viewHeading = MenuBar::headingX(kViewMenu);
+    const int legalMovesX = MenuBar::popupLeft(kViewMenu, app.boardLayout.viewWidth()) + 20;
+    const int legalMovesY = 26 + kLegalMovesItem * 18;
+    auto toggle = [&](bool enabled) {
+        app.handlePointerPress(viewHeading, 6);
+        app.handlePointerRelease(viewHeading, 6);
+        app.handlePointerPress(legalMovesX, legalMovesY);
+        app.handlePointerRelease(legalMovesX, legalMovesY);
+        if (app.menuChecked(kViewMenu, kLegalMovesItem) != enabled)
+            fail("Show Legal Moves menu checkmark");
+    };
+
+    select(28); // e5: e6 is quiet, d6 is en passant, and e7 is illegal.
+    check(-1, -1, 20); // The move aid starts disabled, even with a piece selected.
+    toggle(true);
+    check(20, 19, 12);
+    toggle(false);
+    check(-1, -1, 20);
+    check(-1, -1, 19);
+    toggle(true);
+    check(20, 19, 12);
+    select(51); // Switch to d2 and clear e5's indicators.
+    check(43, -1, 20);
+    SDL_Event escape{};
+    escape.type = SDL_EVENT_KEY_DOWN;
+    escape.key.key = SDLK_ESCAPE;
+    app.handleEvent(escape);
+    check(-1, -1, 43);
+
+    app.performMenuAction(kViewMenu, kRotateItem);
+    app.performMenuAction(kViewMenu, kRotate3DItem);
+    reference = readBoard();
+    select(28);
+    check(20, 19, 12);
+    app.performMenuAction(kViewMenu, kRotateItem);
+    app.performMenuAction(kViewMenu, kRotate3DItem);
+
+    loadBoardAidsGame("[FEN \"k3r3/8/8/8/8/8/4R3/4K3 w - - 0 1\"]\n\n*");
+    reference = readBoard();
+    select(52); // The pinned rook can play e3 or capture on e8, but cannot play f2.
+    check(44, 4, 53);
+    toggle(false);
+    app.resetGame();
 }
 
 void Application::BoardChecks::checkMoveAcrossBoards() {

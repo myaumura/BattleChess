@@ -1,5 +1,6 @@
 #include "core/ApplicationInternal.h"
 #include "drawing/HintOutline.h"
+#include "Presentation.h"
 #include "ui/components/MacBitmapFont.h"
 #include <string>
 
@@ -66,6 +67,20 @@ const recoveredCore::Position &Application::flatViewPosition() const {
 void Application::renderBoard() {
     std::optional<BoardRenderer::PerspectiveContent> perspective;
     const auto &session = gameState.session;
+    BoardRenderer::MoveMarkers moveMarkers{};
+    if (ui.showLegalMoves && session.selected >= 0 && !session.endingAnnounced && !ui.editing) {
+        game::BCMove moves[game::kMoveCapacity];
+        const size_t count = game::legalMoves(&session.game, moves);
+        for (size_t i = 0; i < count; ++i) {
+            const auto &move = moves[i];
+            if (move.from == session.selected) {
+                const bool capture = move.captured || move.isEnPassant();
+                const int square = presentation::engineToDisplay(move.to);
+                moveMarkers[square] = capture ? BoardRenderer::MoveMarker::capture
+                                              : BoardRenderer::MoveMarker::quiet;
+            }
+        }
+    }
     const bool animatedScene =
         animation.busy() || session.promotionWalk || session.mateAnimationDone;
     if (!ui.flat && !ui.editing && !gameState.hint && !idle.current() &&
@@ -77,14 +92,17 @@ void Application::renderBoard() {
             recoveredCore::setupDisplayBoard(&session.game.position, content.pieces.data());
         content.sceneRevision = animation.sceneRevision();
         content.selected = session.selected;
+        content.moveMarkers = moveMarkers;
         content.rotated = boardLayout.rotated3D();
         content.coordinates = ui.showCoordinates;
     }
-    boardRenderer.draw(boardLayout, ui.flat, perspective,
-                       [this](bool flat, bool primary) { renderBoardView(flat, primary); });
+    boardRenderer.draw(boardLayout, ui.flat, perspective, [&](bool flat, bool primary) {
+        renderBoardView(flat, primary, moveMarkers);
+    });
 }
 
-void Application::renderBoardView(bool viewFlat, bool primary) {
+void Application::renderBoardView(bool viewFlat, bool primary,
+                                  const BoardRenderer::MoveMarkers &moveMarkers) {
     const bool rotated = viewFlat && boardLayout.rotatedFlat();
     const bool rotatedView = viewFlat ? rotated : boardLayout.rotated3D();
     if (gameState.session.selected >= 0)
@@ -123,6 +141,8 @@ void Application::renderBoardView(bool viewFlat, bool primary) {
     }
     if (primary && ui.editing)
         figureRenderer.drawSetup(ui.setup, {ui.mouseX, ui.mouseY});
+    if (ui.showLegalMoves)
+        boardRenderer.drawMoveMarkers(moveMarkers, viewFlat, rotatedView);
     if (ui.showCoordinates && !ui.editing)
         boardRenderer.drawCoordinates(viewFlat, rotatedView);
 }

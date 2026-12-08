@@ -16,6 +16,7 @@ struct UIState {
     bool flatBeforeBoth = false;
     bool rotateFlat = false, autoRotate = false, rotate3D = false;
     bool showCoordinates = true, showCaptured = true;
+    bool showLegalMoves = false;
 
     float mouseX = 0;
     float mouseY = 0;
