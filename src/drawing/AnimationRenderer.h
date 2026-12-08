@@ -4,6 +4,9 @@
 #include "drawing/Animation.h"
 #include "system/SDLHelpers.h"
 #include "system/TextureRenderer.h"
+#include <cstddef>
+#include <list>
+#include <optional>
 #include <vector>
 
 class BackgroundRenderer;
@@ -31,6 +34,12 @@ class AnimationRenderer {
     static int mirrorFlatAxis(int value, bool vertical);
 
   private:
+    struct CachedTexture {
+        std::size_t key;
+        Texture texture;
+    };
+    using TextureCache = std::list<CachedTexture>;
+
     SDL_Texture *frameTexture(unsigned frame, unsigned color);
     Texture makeTexture(unsigned frame, unsigned color, const Fade *fade) const;
     void fillFrameSurface(SDL_Surface *surface, unsigned frame, unsigned color,
@@ -42,7 +51,8 @@ class AnimationRenderer {
     const BackgroundRenderer &background;
     TextureRenderer images;
     std::vector<uint8_t> pixels;
-    std::vector<Texture> textures;
+    TextureCache textures;
+    std::vector<std::optional<TextureCache::iterator>> textureByKey;
 };
 
 #endif

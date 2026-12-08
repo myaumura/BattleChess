@@ -4,11 +4,14 @@
 #include "animation_data.hpp"
 #include "original.hpp"
 #include <algorithm>
+#include <cassert>
 #include <iterator>
 #include <stdexcept>
 #include <utility>
 
 namespace {
+    constexpr std::size_t kMaxCachedTextures = 512;
+
     std::vector<unsigned> spriteDrawOrder(const animation::BCAnimation &scene) {
         std::vector<unsigned> order;
         for (unsigned i = 0; i < 32; ++i)
@@ -28,10 +31,8 @@ namespace {
 
 AnimationRenderer::AnimationRenderer(SDL_Renderer *renderer, const BackgroundRenderer &background,
                                      std::vector<uint8_t> pixels)
-    : renderer(renderer), background(background), images(renderer), pixels(std::move(pixels)) {
-    textures.reserve(std::size(animation_frames) * 2);
-    for (size_t i = 0; i < std::size(animation_frames) * 2; ++i)
-        textures.emplace_back(nullptr, SDL_DestroyTexture);
+    : renderer(renderer), background(background), images(renderer), pixels(std::move(pixels)),
+      textureByKey(std::size(animation_frames) * 2) {
     for (auto &frameData : animation_frames)
         if (frameData.width < 0 || frameData.height < 0 ||
             uint64_t(frameData.offset) + uint64_t(frameData.width) * frameData.height >
@@ -42,10 +43,22 @@ AnimationRenderer::AnimationRenderer(SDL_Renderer *renderer, const BackgroundRen
 SDL_Texture *AnimationRenderer::frameTexture(unsigned frame, unsigned color) {
     if (frame >= std::size(animation_frames))
         throw std::runtime_error("Animation frame outside catalog");
-    auto &texture = textures[frame * 2 + (color != 0)];
-    if (!texture)
-        texture = makeTexture(frame, color, nullptr);
-    return texture.get();
+    const std::size_t key = std::size_t(frame) * 2 + (color != 0);
+    auto &cached = textureByKey[key];
+    if (cached) {
+        assert((*cached)->key == key);
+        textures.splice(textures.begin(), textures, *cached);
+        return (*cached)->texture.get();
+    }
+
+    if (textures.size() == kMaxCachedTextures) {
+        textureByKey[textures.back().key].reset();
+        textures.pop_back();
+    }
+    textures.push_front({key, makeTexture(frame, color, nullptr)});
+    cached = textures.begin();
+    assert(textures.size() <= kMaxCachedTextures);
+    return textures.front().texture.get();
 }
 
 // Native platform adapter (no direct original address): convert indexed frames to SDL textures,
