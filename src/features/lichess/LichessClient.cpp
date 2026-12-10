@@ -58,7 +58,8 @@ namespace {
     };
 
     void configure(Easy &easy, const std::string &url, const std::string &method,
-                   const std::string &form, const std::string &agent, const std::string &bearer) {
+                   const std::string &body, const std::string &agent, const std::string &bearer,
+                   const std::string &contentType = "") {
         curl_easy_setopt(easy.handle, CURLOPT_URL, url.c_str());
         curl_easy_setopt(easy.handle, CURLOPT_USERAGENT, agent.c_str());
         curl_easy_setopt(easy.handle, CURLOPT_NOSIGNAL, 1L);
@@ -74,11 +75,16 @@ namespace {
                 curl_slist_append(easy.headers, ("Authorization: Bearer " + bearer).c_str());
         easy.headers =
             curl_slist_append(easy.headers, "Accept: application/json, application/x-ndjson");
+        if (!contentType.empty()) {
+            const std::string header = "Content-Type: " + contentType;
+            if (auto *headers = curl_slist_append(easy.headers, header.c_str()))
+                easy.headers = headers;
+        }
         curl_easy_setopt(easy.handle, CURLOPT_HTTPHEADER, easy.headers);
         if (method == "POST") {
             curl_easy_setopt(easy.handle, CURLOPT_POST, 1L);
-            curl_easy_setopt(easy.handle, CURLOPT_POSTFIELDSIZE, long(form.size()));
-            curl_easy_setopt(easy.handle, CURLOPT_COPYPOSTFIELDS, form.c_str());
+            curl_easy_setopt(easy.handle, CURLOPT_POSTFIELDSIZE, long(body.size()));
+            curl_easy_setopt(easy.handle, CURLOPT_COPYPOSTFIELDS, body.c_str());
         }
     }
 
@@ -128,10 +134,11 @@ void LichessClient::post(LichessMessage message) {
 }
 
 void LichessClient::request(std::string tag, std::string method, std::string path,
-                            std::string form) {
+                            std::string body, bool sendToken, std::string contentType) {
     {
         std::lock_guard<std::mutex> guard(lock);
-        jobs.push_back({std::move(tag), std::move(method), std::move(path), std::move(form)});
+        jobs.push_back({std::move(tag), std::move(method), std::move(path), std::move(body),
+                        sendToken ? token : std::string{}, std::move(contentType)});
     }
     wake.notify_all();
 }
@@ -139,7 +146,6 @@ void LichessClient::request(std::string tag, std::string method, std::string pat
 void LichessClient::work() {
     for (;;) {
         Job job;
-        std::string bearer;
         {
             std::unique_lock<std::mutex> guard(lock);
             wake.wait(guard, [this] { return stopping || !jobs.empty(); });
@@ -147,12 +153,11 @@ void LichessClient::work() {
                 return;
             job = std::move(jobs.front());
             jobs.pop_front();
-            bearer = token;
         }
         Easy easy;
         std::string body;
         char detail[CURL_ERROR_SIZE] = {};
-        configure(easy, base + job.path, job.method, job.form, agent, bearer);
+        configure(easy, base + job.path, job.method, job.body, agent, job.bearer, job.contentType);
         curl_easy_setopt(easy.handle, CURLOPT_TIMEOUT, 30L);
         curl_easy_setopt(easy.handle, CURLOPT_WRITEFUNCTION, collect);
         curl_easy_setopt(easy.handle, CURLOPT_WRITEDATA, &body);
@@ -193,7 +198,7 @@ void LichessClient::openStream(const std::string &name, std::string method, std:
         bearer = token;
     }
     Stream &ref = *stream;
-    Job job{name, std::move(method), std::move(path), std::move(form)};
+    Job job{name, std::move(method), std::move(path), std::move(form), {}, {}};
     stream->thread = std::thread([this, &ref, job, bearer] { runStream(ref, job, bearer); });
     std::lock_guard<std::mutex> guard(lock);
     streams.push_back(std::move(stream));
@@ -216,7 +221,7 @@ void LichessClient::runStream(Stream &stream, Job job, std::string bearer) {
         post(std::move(message));
     };
     char detail[CURL_ERROR_SIZE] = {};
-    configure(easy, base + job.path, job.method, job.form, agent, bearer);
+    configure(easy, base + job.path, job.method, job.body, agent, bearer);
     curl_easy_setopt(easy.handle, CURLOPT_WRITEFUNCTION, splitLines);
     curl_easy_setopt(easy.handle, CURLOPT_WRITEDATA, &sink);
     curl_easy_setopt(easy.handle, CURLOPT_NOPROGRESS, 0L);

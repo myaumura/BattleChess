@@ -45,8 +45,9 @@ class LichessClient {
         return base;
     }
 
-    // Queue a request; form is an application/x-www-form-urlencoded body for POST.
-    void request(std::string tag, std::string method, std::string path, std::string form = "");
+    // POST uses form encoding unless contentType is supplied. Queue with the current token.
+    void request(std::string tag, std::string method, std::string path, std::string body = "",
+                 bool sendToken = true, std::string contentType = "");
     // Open a named stream, replacing a stream of the same name.
     void openStream(const std::string &name, std::string method, std::string path,
                     std::string form = "", uint64_t generation = 0);
@@ -58,7 +59,7 @@ class LichessClient {
 
   private:
     struct Job {
-        std::string tag, method, path, form;
+        std::string tag, method, path, body, bearer, contentType;
     };
 
     struct Stream {

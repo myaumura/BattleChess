@@ -49,6 +49,17 @@ struct LichessState {
     LichessConnection connection;
     LichessGame game;
     LichessLobby lobby;
+    enum class PuzzleFetch { none, guest, account };
+    PuzzleFetch fetchingPuzzle = PuzzleFetch::none;
+    struct PuzzleAttempt {
+        std::string id;
+        std::vector<game::BCMove> solution;
+        bool syncResult = false;
+        size_t nextMove = 0;
+        bool submitted = false;
+    };
+    std::optional<PuzzleAttempt> puzzle;
+    std::string pendingPuzzleResult;
     LichessAnimationPolicy policy = LichessAnimationPolicy::automatic;
 
     void openGameStream();

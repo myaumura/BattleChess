@@ -41,6 +41,8 @@ class Application::LichessChecks {
     void checkResignation(const fs::path &directory);
     void checkIncomingChallenge();
     void checkTestServer();
+    void checkPuzzleFetch();
+    void checkPuzzleResults();
 };
 
 void Application::LichessChecks::run(const fs::path &directory) {
@@ -68,6 +70,8 @@ void Application::LichessChecks::run(const fs::path &directory) {
     checkResignation(directory);
     checkIncomingChallenge();
     checkTestServer();
+    checkPuzzleFetch();
+    checkPuzzleResults();
 
     app.animation.cancel();
     app.animation.minimumSpeed = 1;
@@ -298,6 +302,8 @@ void Application::LichessChecks::checkGameStart() {
                    R"("opponent":{"id":null,"username":"AI","ai":2}}})");
     if (!app.lichess.game.active || !sent("STREAM game GET /api/board/game/stream/g1"))
         fail("game start");
+    if (app.menuItemEnabled(kLichessMenu, kLichessPuzzle))
+        fail("puzzle loading cannot interrupt an online game");
     app.syncAnimation();
     if (app.animation.busy() || app.gameState.session.pending ||
         sentPrefix("POST /api/board/game/g1/move/"))
@@ -483,6 +489,127 @@ void Application::LichessChecks::checkTestServer() {
     app.performMenuAction(kLichessMenu, kLichessAnalyse);
     if (!sent("OPEN http://127.0.0.1:8080/fixture"))
         fail("test game opens on the configured server");
+}
+
+void Application::LichessChecks::checkPuzzleFetch() {
+    if (!app.menuItemEnabled(kLichessMenu, kLichessPuzzle))
+        fail("puzzle loading is available without an account");
+
+    app.performMenuAction(kLichessMenu, kLichessPuzzle);
+    if (!sent("GET /api/puzzle/next"))
+        fail("load puzzle requests a random puzzle");
+    reply("puzzle", 200,
+          R"({"game":{"pgn":"e4 e5 Nf3 Nc6"},)"
+          R"("puzzle":{"id":"guest","initialPly":2,"solution":["g8f6"]}})");
+    const auto &session = app.gameState.session;
+    const auto &position = session.game.position;
+    if (position.side != 1 || position.board[0x25].piece != 5 || position.board[0x52].piece ||
+        !session.past.empty() || session.bookEligible || session.computerRequested ||
+        app.lichess.game.onlineSession || app.gameState.settings.blackPlayer != 0)
+        fail("puzzle starts after its setup move with Black under local control");
+    app.dismissAlert(1);
+
+    app.performMenuAction(kLichessMenu, kLichessPuzzle);
+    reply("puzzle", 200,
+          R"({"game":{"pgn":"e4"},"puzzle":{"id":"guest","initialPly":5,"solution":["e7e5"]}})");
+    if (!app.ui.alertId || position.side != 1 || position.board[0x25].piece != 5)
+        fail("a malformed puzzle leaves the current position in place");
+    app.dismissAlert(1);
+
+    const char *fen =
+        R"({"puzzle":{"id":"guest","fen":"4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1",)"
+        R"("solution":["e2e4","e7e5","e1d2"]}})";
+    app.performMenuAction(kLichessMenu, kLichessPuzzle);
+    app.dismissAlert(1);
+    if (app.menuItemEnabled(kLichessMenu, kLichessPuzzle))
+        fail("a cancelled fetch must finish before the next request");
+    reply("puzzle", 200, fen);
+    if (app.ui.alertId || position.side != 1 || position.board[0x25].piece != 5)
+        fail("a cancelled fetch cannot replace the board");
+
+    app.performMenuAction(kLichessMenu, kLichessPuzzle);
+    reply("puzzle", 200, fen);
+    if (position.side != 0 || position.board[0x14].piece != 6 || position.board[0x25].piece)
+        fail("puzzle FEN loads without game PGN");
+    app.dismissAlert(1);
+    auto play = [&](int from, int to) {
+        click(from);
+        click(to);
+        app.syncAnimation();
+        app.animation.cancel();
+        app.finishTurn();
+    };
+    play(0x14, 0x34); // e2e4
+    if (position.side != 0 || position.board[0x34].piece != 6 ||
+        position.board[0x44].piece != 6 || session.past.size() != 2)
+        fail("a correct guest move plays the puzzle reply");
+    app.syncAnimation();
+    app.animation.cancel();
+
+    play(0x04, 0x15); // e1f2, a legal move outside the solution
+    if (!app.ui.alertId || app.ui.message.find("Incorrect move") == std::string::npos ||
+        position.side != 0 || position.board[0x04].piece != 1 || position.board[0x15].piece ||
+        session.past.size() != 2 || !session.future.empty())
+        fail("a wrong guest move is reverted and shows an alert");
+    app.dismissAlert(1);
+
+    play(0x04, 0x13); // e1d2
+    if (!app.ui.alertId || app.ui.message != "Puzzle solved." || sentPrefix("POST /api/puzzle/"))
+        fail("guests can solve a puzzle after a mistake without submitting a result");
+    app.dismissAlert(1);
+}
+
+void Application::LichessChecks::checkPuzzleResults() {
+    const std::string path = "POST /api/puzzle/batch/mix?nb=0 ";
+    const std::string won = path + R"({"solutions":[{"id":"abc12","win":true,"rated":true}]})";
+    const std::string lost = path + R"({"solutions":[{"id":"def34","win":false,"rated":true}]})";
+    auto play = [&](int from, int to) {
+        click(from);
+        click(to);
+        app.syncAnimation();
+        app.animation.cancel();
+        app.finishTurn();
+    };
+    auto load = [&](const char *id) {
+        app.performMenuAction(kLichessMenu, kLichessPuzzle);
+        reply("puzzle", 200, std::string(R"({"puzzle":{"id":")") + id +
+              R"(","fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",)"
+              R"("solution":["e2e4","e7e5","g1f3"]}})");
+        app.dismissAlert(1);
+    };
+
+    app.lichess.connection.connected = true;
+    load("abc12");
+    play(0x14, 0x34); // e2e4
+    if (app.gameState.session.game.position.board[0x44].piece != 6 || sentPrefix(path))
+        fail("puzzle plays the opponent reply before reporting a result");
+    app.syncAnimation();
+    app.animation.cancel();
+    play(0x06, 0x25); // g1f3
+    if (!sent(won))
+        fail("a completed puzzle reports one rated win to the account");
+    reply("puzzle-result", 200, R"({"rounds":[{"id":"abc12","win":true,"ratingDiff":9}]})");
+    app.dismissAlert(1);
+
+    load("def34");
+    play(0x13, 0x33); // d2d4, a legal move outside the solution
+    if (!sent(lost) || !app.gameState.session.past.empty())
+        fail("a wrong move reports a rated loss and returns to the puzzle position");
+    reply("puzzle-result", 403, "{}");
+    if (!app.ui.alertId || app.ui.message.find("puzzle:write") == std::string::npos)
+        fail("a rejected result explains the missing puzzle permission");
+    app.dismissAlert(1);
+    play(0x14, 0x34);
+    app.syncAnimation();
+    app.animation.cancel();
+    play(0x06, 0x25);
+    const auto &requests = app.lichess.connection.outbox;
+    if (std::count_if(requests.begin(), requests.end(), [&](const std::string &request) {
+            return request.rfind(path, 0) == 0;
+        }) != 2)
+        fail("retrying after a wrong move cannot submit a second result");
+    app.dismissAlert(1);
+
 }
 
 void Application::checkLichess(const fs::path &directory) {

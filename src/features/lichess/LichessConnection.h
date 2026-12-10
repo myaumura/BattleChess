@@ -33,7 +33,8 @@ class LichessConnection {
     bool usesTestServer() const;
     bool available() const;
     void request(const std::string &tag, const std::string &method, const std::string &path,
-                 const std::string &form = "");
+                 const std::string &body = "", bool sendToken = true,
+                 const std::string &contentType = "");
     void openStream(const std::string &name, const std::string &method, const std::string &path,
                     const std::string &form = "");
     void closeStream(const std::string &name);

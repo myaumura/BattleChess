@@ -2,6 +2,7 @@
 #define BC_LICHESS_PROTOCOL_H
 #include "Game.h"
 #include "features/lichess/Json.h"
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,14 @@ struct LichessLine {
 
 LichessLine buildLichessLine(const std::string &initialFen, const std::string &moves);
 std::vector<std::string> splitUciMoves(const std::string &moves);
+
+struct LichessPuzzle {
+    game::BCGame start{};
+    std::string id;
+    std::vector<game::BCMove> solution;
+};
+
+std::optional<LichessPuzzle> parseLichessPuzzle(const Json &response);
 
 struct LichessGameState {
     std::string moves, status, winner;

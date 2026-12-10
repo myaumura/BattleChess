@@ -112,6 +112,47 @@ LichessLine buildLichessLine(const std::string &initialFen, const std::string &m
     return line;
 }
 
+std::optional<LichessPuzzle> parseLichessPuzzle(const Json &response) {
+    const Json &puzzle = response["puzzle"];
+    const auto &solution = puzzle["solution"].items();
+    LichessPuzzle result;
+    result.id = puzzle["id"].str();
+    // Puzzle IDs are base62 and are also used in the result's JSON body.
+    constexpr char base62[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    if (result.id.empty() || result.id.find_first_not_of(base62) != std::string::npos ||
+        solution.empty() || solution.size() % 2 == 0)
+        return std::nullopt;
+
+    auto &position = result.start;
+    if (puzzle.has("fen")) {
+        std::string error;
+        if (!parseFen(puzzle["fen"].str(), position, error))
+            return std::nullopt;
+    } else {
+        const auto pgn = importPgn(response["game"]["pgn"].str());
+        const double initialPly = puzzle["initialPly"].num(-1);
+        if (!pgn.error.empty() || initialPly < 0 || initialPly >= double(pgn.moves.size()))
+            return std::nullopt;
+        const auto setupMove = static_cast<size_t>(initialPly);
+        if (double(setupMove) != initialPly)
+            return std::nullopt;
+        // initialPly points to the position before the opponent's setup move.
+        position = pgn.start;
+        for (size_t i = 0; i <= setupMove; ++i)
+            if (!game::apply(&position, pgn.moves[i], nullptr))
+                return std::nullopt;
+    }
+
+    game::BCGame trial = position;
+    for (const Json &uci : solution) {
+        game::BCMove move{};
+        if (!resolveUci(trial, uci.str(), move) || !game::apply(&trial, move, nullptr))
+            return std::nullopt;
+        result.solution.push_back(move);
+    }
+    return result;
+}
+
 LichessGameState parseGameState(const Json &event) {
     LichessGameState state;
     state.moves = event["moves"].str();

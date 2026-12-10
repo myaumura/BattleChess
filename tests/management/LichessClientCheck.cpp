@@ -162,6 +162,13 @@ namespace {
                     respond(client, 401, R"({"error":"No such token"})");
             } else if (path == "/api/import") {
                 respond(client, 200, R"({"id":"imp12345","url":"https://lichess.org/imp12345"})");
+            } else if (path == "/api/puzzle/next") {
+                respond(client, head.find("authorization:") == std::string::npos ? 200 : 403,
+                        "{}");
+            } else if (path == "/api/puzzle/batch/mix?nb=0") {
+                const bool json = head.find("content-type: application/json") != std::string::npos;
+                respond(client, authorized && json && body == R"({"solutions":[]})" ? 200 : 403,
+                        "{}");
             } else if (path == "/api/board/game/g1/move/e2e4") {
                 respond(client, authorized ? 200 : 401, R"({"ok":true})");
             } else if (path == "/api/rate") {
@@ -245,6 +252,21 @@ int main() {
         for (const auto &body : bodies)
             importBody |= body == "/api/import pgn=1.+e4+%2A";
         expect(importBody, "form body delivered");
+
+        client.request("puzzle", "GET", "/api/puzzle/next", "", false);
+        auto puzzle = collect(client, [](auto &all) { return !all.empty(); });
+        expect(puzzle.size() == 1 && puzzle[0].status == 200,
+               "public puzzle request omits the configured token");
+
+        client.request("pause", "GET", "/api/rate");
+        auto pause = collect(client, [](auto &all) { return !all.empty(); });
+        expect(pause.size() == 1 && pause[0].status == 429, "pause the queue before changing tokens");
+        client.request("puzzle-result", "POST", "/api/puzzle/batch/mix?nb=0",
+                       R"({"solutions":[]})", true, "application/json");
+        client.setToken("other_token");
+        auto result = collect(client, [](auto &all) { return !all.empty(); });
+        expect(result.size() == 1 && result[0].status == 200,
+               "puzzle result posts JSON with the token from when it was queued");
 
         client.setToken("bad_token");
         client.request("bad", "GET", "/api/account");

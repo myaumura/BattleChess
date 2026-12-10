@@ -63,6 +63,7 @@ void Application::receiveFileResult(const FileResult &result) {
     gameState.hint.reset();
     gameState.computerEnding = 0;
     animation.cancel();
+    lichess.puzzle.reset();
     gameState.session = GameSession();
     // LOADREQ expands the board before GETSETTI replaces player controls.
     gameState.session.computerRequested = playerForSide(gameState.settings, position.side) == 1;

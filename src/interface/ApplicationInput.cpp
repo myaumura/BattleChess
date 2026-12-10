@@ -255,6 +255,9 @@ void Application::handlePointerPress(int x, int y) {
     }
     if ((lichess.game.active && !lichessOwnTurn()) || gameState.session.endingAnnounced)
         return;
+    // A promotion commits after its pawn animation, before the next finishTurn call.
+    if (lichess.puzzle && lichess.puzzle->nextMove < gameState.session.past.size())
+        return;
     // READOPTI 0x5812 permits board input after history browsing, even on a Mac side.
     if ((!lichess.game.active &&
          playerForSide(gameState.settings, gameState.session.game.position.side) == 2) ||

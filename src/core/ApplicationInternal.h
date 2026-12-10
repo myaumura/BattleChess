@@ -123,6 +123,7 @@ class Application {
         kLichessDraw,
         kLichessResign,
         kLichessLeave,
+        kLichessPuzzle,
         kLichessItemCount
     };
 
@@ -130,6 +131,7 @@ class Application {
     static constexpr int kTokenPrompt = 900, kUsernamePrompt = 901;
     // Native alert commands beyond the original ones.
     static constexpr int kConfirmAcceptChallenge = 20, kConfirmAcceptDraw = 21, kConfirmResign = 22;
+    static constexpr int kFetchingPuzzle = 23;
 
     // Native GIF side prompt, held in ui.alertId like the resource-backed alerts.
     static constexpr int kGifSideAlert = 950;
@@ -205,6 +207,7 @@ class Application {
     void lichessJoinGame(const std::string &id, const std::string &color,
                          const std::string &opponent);
     void lichessLeaveGame();
+    void updateLichessPuzzle();
 
     // Lobby (LichessLobbyUI.cpp).
     enum LobbyButton {

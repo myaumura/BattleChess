@@ -4,8 +4,10 @@
 #include "util/PGNExport.h"
 #include "Adjudication.h"
 #include "Presentation.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 /* Native Lichess Board API integration; no original entry point. Network transfers run
  * in LichessClient; everything here runs on the SDL thread. The recovered engine never
@@ -16,7 +18,8 @@
 namespace {
     constexpr const char *kTokenPage =
         "https://lichess.org/account/oauth/token/create?scopes%5B%5D=board:play"
-        "&scopes%5B%5D=challenge:read&scopes%5B%5D=challenge:write&description=Battle+Chess";
+        "&scopes%5B%5D=challenge:read&scopes%5B%5D=challenge:write"
+        "&scopes%5B%5D=puzzle:read&scopes%5B%5D=puzzle:write&description=Battle+Chess";
     constexpr Uint64 kEventsRetry = 5000, kGameRetry = 2000;
 
     std::string errorText(const LichessMessage &message) {
@@ -85,6 +88,9 @@ const char *Application::lichessMenuLabel(int item) const {
     case kLichessLeave:
         label = "Leave Game";
         break;
+    case kLichessPuzzle:
+        label = "Load Puzzle...";
+        break;
     case kLichessAnalyse:
         label = lichess.game.onlineSession && !lichess.game.active && !lichess.game.id.empty()
                     ? "Open Game on Lichess"
@@ -129,6 +135,11 @@ bool Application::lichessItemEnabled(int item) const {
         return lichess.connection.connected;
     case kLichessLeave:
         return lichess.game.active;
+    case kLichessPuzzle:
+        return lichess.fetchingPuzzle == LichessState::PuzzleFetch::none &&
+               lichess.pendingPuzzleResult.empty() && !lichess.game.active &&
+               !lichess.lobby.expectingGame && !lichess.lobby.seeking && !lichess.lobby.challenging &&
+               !lichess.connection.connecting;
     case kLichessAnalyse:
         return !lichess.game.active && ((lichess.game.onlineSession && !lichess.game.id.empty()) ||
                                         !gameState.session.past.empty());
@@ -211,6 +222,15 @@ void Application::lichessMenuAction(int item) {
     case kLichessLeave:
         lichessLeaveGame();
         return;
+    case kLichessPuzzle: {
+        const bool signedIn = lichess.connection.connected;
+        showAlert("Fetching a Lichess puzzle. Press OK to cancel.");
+        ui.confirmAction = kFetchingPuzzle;
+        lichess.fetchingPuzzle = signedIn ? LichessState::PuzzleFetch::account
+                                         : LichessState::PuzzleFetch::guest;
+        lichess.connection.request("puzzle", "GET", "/api/puzzle/next", "", signedIn);
+        return;
+    }
     case kLichessPlayAi:
         lichessStartGame("ai");
         return;
@@ -265,6 +285,7 @@ void Application::lichessConnect(const std::string &token, bool fromPrompt) {
 }
 
 void Application::lichessDisconnect() {
+    lichess.puzzle.reset();
     lichess.connection.closeStream("events");
     lichess.closeGameStream();
     lichess.connection.closeStream("seek");
@@ -405,6 +426,61 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
     }
     // Responses to ordinary requests.
     const bool ok = incoming.status >= 200 && incoming.status < 300;
+    if (tag == "puzzle") {
+        const auto fetch = std::exchange(lichess.fetchingPuzzle, LichessState::PuzzleFetch::none);
+        if (ui.confirmAction != kFetchingPuzzle)
+            return; // The progress alert was dismissed or replaced.
+        dismissAlert(1);
+        if (lichess.game.active || lichess.lobby.open || quitting)
+            return;
+        const bool signedIn = fetch == LichessState::PuzzleFetch::account;
+        if (signedIn && !lichess.connection.connected)
+            return;
+        if (signedIn && (incoming.status == 401 || incoming.status == 403)) {
+            showAlert("Reconnect with a Lichess token that has puzzle:read and puzzle:write.");
+            return;
+        }
+        if (!ok) {
+            showAlert(incoming.status == 429 ? "Lichess asks to slow down. Try again in a minute."
+                                             : "Unable to fetch a Lichess puzzle: " +
+                                                   errorText(incoming));
+            return;
+        }
+        auto json = Json::parse(incoming.body);
+        auto puzzle = json ? parseLichessPuzzle(*json) : std::nullopt;
+        if (!puzzle) {
+            showAlert("Lichess returned an unreadable puzzle position.");
+            return;
+        }
+        gameState.settings.whitePlayer = gameState.settings.blackPlayer = 0;
+        resetGame();
+        gameState.session.game = puzzle->start;
+        gameState.session.bookEligible = false;
+        lichess.puzzle = LichessState::PuzzleAttempt{std::move(puzzle->id),
+                                                    std::move(puzzle->solution), signedIn};
+        const char *side = puzzle->start.position.side ? " Black to move." : " White to move.";
+        showAlert(std::string(signedIn ? "Rated Lichess puzzle." : "Lichess puzzle.") + side);
+        return;
+    }
+    if (tag == "puzzle-result") {
+        const auto id = std::exchange(lichess.pendingPuzzleResult, {});
+        if (id.empty() || quitting)
+            return;
+        if (incoming.status == 401 || incoming.status == 403) {
+            showAlert("Puzzle result could not be saved. Reconnect with a token with puzzle:write.");
+            return;
+        }
+        auto json = ok ? Json::parse(incoming.body) : std::nullopt;
+        if (json) {
+            const auto &rounds = (*json)["rounds"].items();
+            if (std::any_of(rounds.begin(), rounds.end(), [&](const Json &round) {
+                    return round["id"].str() == id;
+                }))
+                return;
+        }
+        showAlert("Lichess did not confirm the puzzle result.");
+        return;
+    }
     if (incoming.status == 429) {
         showAlert("Lichess asks to slow down. Try again in a minute.");
         lichess.connection.connecting = false;
@@ -582,6 +658,7 @@ void Application::handleLichessEvent(const Json &event) {
 
 void Application::lichessJoinGame(const std::string &id, const std::string &color,
                                   const std::string &opponent) {
+    lichess.puzzle.reset();
     lichess.game.id = id;
     lichess.game.color = color;
     lichess.game.opponent = opponent;
@@ -616,6 +693,47 @@ void Application::lichessJoinGame(const std::string &id, const std::string &colo
     }
     ui.textDialog.open = false;
     lichess.openGameStream();
+}
+
+void Application::updateLichessPuzzle() {
+    auto &attempt = *lichess.puzzle;
+    auto &session = gameState.session;
+    if (session.past.size() <= attempt.nextMove)
+        return;
+
+    const auto &played = session.game.history[session.game.historyCount - 1];
+    const auto &expected = attempt.solution[attempt.nextMove];
+    const bool matches = played.from == expected.from && played.to == expected.to &&
+                         played.piece == expected.piece;
+    const bool alternateMate = !matches &&
+        adjudication::adjudicate(session.game) == adjudication::Outcome::checkmate;
+    if (matches)
+        ++attempt.nextMove;
+    const bool solved = alternateMate || attempt.nextMove == attempt.solution.size();
+    if (matches && !solved) {
+        const auto reply = attempt.solution[attempt.nextMove++];
+        require(session.apply(reply), "Apply Lichess puzzle reply");
+        return;
+    }
+
+    if (!solved) {
+        session.undo();
+        session.future.clear();
+    }
+    if (attempt.syncResult && !attempt.submitted) {
+        attempt.submitted = true;
+        lichess.pendingPuzzleResult = attempt.id;
+        const std::string body = "{\"solutions\":[{\"id\":\"" + attempt.id + "\",\"win\":" +
+                                 (solved ? "true" : "false") + ",\"rated\":true}]}";
+        lichess.connection.request("puzzle-result", "POST", "/api/puzzle/batch/mix?nb=0", body,
+                                   true, "application/json");
+    }
+    if (solved) {
+        lichess.puzzle.reset();
+        showAlert("Puzzle solved.");
+    } else {
+        showAlert("Incorrect move. Try again.");
+    }
 }
 
 void Application::handleLichessGameLine(const Json &event) {

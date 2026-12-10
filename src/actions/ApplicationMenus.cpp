@@ -21,7 +21,8 @@ const OriginalMenu &Application::menuResource(int index) {
                                                         {"-", 0},
                                                         {"Offer Draw", 0},
                                                         {"Resign", 0},
-                                                        {"Leave Game", 0}};
+                                                        {"Leave Game", 0},
+                                                        {"Load Puzzle...", 0}};
         static const OriginalMenu lichessMenu{0, "Lichess", items.data(), int(items.size())};
         return lichessMenu;
     }
@@ -85,6 +86,8 @@ bool Application::menuItemEnabled(int m, int item) {
     if (lichess.game.active)
         return (m == 0 && item == 6) || (m == 2 && (item == 0 || (item == 1 && !ui.bothBoards))) ||
                (m == 4 && item == 0);
+    if (lichess.puzzle && (m == 1 || (m == 2 && item >= 2)))
+        return false;
     if (computer.busy())
         return (m == 1 && item == 0) || (m == 0 && (item == 0 || item == 1 || item == 6)) ||
                (m == 2 && (item == 2 || item == 3 || item == 5 || item == 6));
@@ -131,6 +134,7 @@ void Application::performMenuAction(int m, int item) {
         if (item == 3)
             openFileDialog(FileOperation::save);
         if (item == 4) {
+            lichess.puzzle.reset();
             computer.cancel();
             gameState.hint.reset();
             gameState.computerEnding = 0;

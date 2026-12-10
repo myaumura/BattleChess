@@ -45,18 +45,21 @@ bool LichessConnection::available() const {
 }
 
 void LichessConnection::request(const std::string &tag, const std::string &method,
-                                const std::string &path, const std::string &form) {
+                                const std::string &path, const std::string &body, bool sendToken,
+                                const std::string &contentType) {
     if (offline) {
-        outbox.push_back(method + " " + path + (form.empty() ? "" : " " + form));
+        outbox.push_back(method + " " + path + (body.empty() ? "" : " " + body));
         return;
     }
 #if BC_HAVE_LICHESS
     if (!client)
         client = std::make_unique<LichessClient>(baseUrl(), kUserAgent);
     client->setToken(token);
-    client->request(tag, method, path, form);
+    client->request(tag, method, path, body, sendToken, contentType);
 #else
     (void)tag;
+    (void)sendToken;
+    (void)contentType;
 #endif
 }
 

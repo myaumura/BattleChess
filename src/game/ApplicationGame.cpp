@@ -35,6 +35,7 @@ void Application::resetGame() {
     gameState.remotePromotionPiece = 0;
     modem.clearEnded();
     lichess.game.onlineSession = false;
+    lichess.puzzle.reset();
 }
 
 /* Native scheduling bridge to DOWALK (file offset 0xd3bc). Start each
@@ -84,6 +85,10 @@ void Application::finishTurn() {
     if (!animation.busy() && !gameState.session.pending && !ui.editing && !ui.alertId &&
         !ui.textDialog.open && gameState.session.promotion.empty() &&
         !gameState.session.endingAnnounced) {
+        if (lichess.puzzle) {
+            updateLichessPuzzle();
+            return;
+        }
         if (gameState.computerEnding) {
             gameState.session.endingAnnounced = true;
             sendEnding();
