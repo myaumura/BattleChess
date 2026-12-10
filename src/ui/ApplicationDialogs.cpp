@@ -8,8 +8,16 @@
 void Application::showAlert(const std::string &value) {
     ui.dialogButton.cancel();
     ui.alertId = 406;
+    ui.centerAlert = false;
     ui.message = value;
     ui.confirmAction = 0;
+}
+
+SDL_Point Application::alertOffset(const OriginalDialog &dialog) const {
+    if (!ui.centerAlert || dialog.id != 406)
+        return {};
+    return {(boardLayout.viewWidth() - (dialog.right - dialog.left)) / 2 - dialog.left,
+            (boardLayout.viewHeight() - (dialog.bottom - dialog.top)) / 2 - dialog.top};
 }
 
 /* Native host for SETTIME, file offset 0x381e. DLOG 403 starts with all
@@ -75,6 +83,7 @@ void Application::dismissAlert(int item) {
     }
     int command = ui.confirmAction;
     ui.alertId = 0;
+    ui.centerAlert = false;
     ui.confirmAction = 0;
     if (command >= kConfirmAcceptChallenge) {
         lichessDismissAlert(command, item);
@@ -155,9 +164,12 @@ void Application::renderDialogs() {
         renderGifSidePrompt();
     } else if (ui.alertId) {
         const char *params[] = {ui.message.c_str(), "", "", ""};
-        require(drawResourceDialog(rendererPtr,
-                                   *findResourceDialog(ui.alertId, ResourceDialogKind::alert),
-                                   params),
-                "Alert dialog");
+        auto dialog = *findResourceDialog(ui.alertId, ResourceDialogKind::alert);
+        const auto offset = alertOffset(dialog);
+        dialog.left += offset.x;
+        dialog.right += offset.x;
+        dialog.top += offset.y;
+        dialog.bottom += offset.y;
+        require(drawResourceDialog(rendererPtr, dialog, params), "Alert dialog");
     }
 }

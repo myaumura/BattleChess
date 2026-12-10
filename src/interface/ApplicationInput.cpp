@@ -137,7 +137,8 @@ void Application::handlePointerRelease(int x, int y) {
                                                                  ResourceDialogKind::dialog)
                          : ui.alertId ? findResourceDialog(ui.alertId, ResourceDialogKind::alert)
                                       : nullptr;
-    int item = ui.dialogButton.release(dialog, x, y);
+    const auto offset = dialog && !ui.textDialog.open ? alertOffset(*dialog) : SDL_Point{};
+    int item = ui.dialogButton.release(dialog, x - offset.x, y - offset.y);
     if (dialog) {
         if (item == 1 && ui.textDialog.open)
             acceptTextDialog();
@@ -204,7 +205,8 @@ void Application::handlePointerPress(int x, int y) {
         return;
     if (ui.alertId) {
         auto *d = findResourceDialog(ui.alertId, ResourceDialogKind::alert);
-        ui.dialogButton.press(*d, x, y);
+        const auto offset = alertOffset(*d);
+        ui.dialogButton.press(*d, x - offset.x, y - offset.y);
         return;
     }
     if (lichess.lobby.open) {

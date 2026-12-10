@@ -26,6 +26,7 @@ struct UIState {
 
     TextDialog textDialog;
     int alertId = 0;
+    bool centerAlert = false;
     int confirmAction = 0;
     ResourceDialogButton dialogButton;
     std::string message;

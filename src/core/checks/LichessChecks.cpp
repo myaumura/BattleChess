@@ -551,7 +551,21 @@ void Application::LichessChecks::checkPuzzleFetch() {
         position.side != 0 || position.board[0x04].piece != 1 || position.board[0x15].piece ||
         session.past.size() != 2 || !session.future.empty())
         fail("a wrong guest move is reverted and shows an alert");
-    app.dismissAlert(1);
+
+    const bool wasBoth = app.ui.bothBoards;
+    app.setBothBoards(true);
+    shot("lichess-puzzle-alert.png");
+    const auto &alert = *findResourceDialog(406, ResourceDialogKind::alert);
+    const auto &ok = original_dialog_items[alert.first];
+    const int x = (app.boardLayout.viewWidth() - (alert.right - alert.left)) / 2 +
+                  (ok.left + ok.right) / 2;
+    const int y = (app.boardLayout.viewHeight() - (alert.bottom - alert.top)) / 2 +
+                  (ok.top + ok.bottom) / 2;
+    app.handlePointerPress(x, y);
+    app.handlePointerRelease(x, y);
+    if (app.ui.alertId)
+        fail("the centered puzzle alert's OK button dismisses it in the side-by-side view");
+    app.setBothBoards(wasBoth);
 
     play(0x04, 0x13); // e1d2
     if (!app.ui.alertId || app.ui.message != "Puzzle solved." || sentPrefix("POST /api/puzzle/"))

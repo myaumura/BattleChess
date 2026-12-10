@@ -147,6 +147,7 @@ class Application {
     // Dialogs
     void showAlert(const std::string &value);
     void dismissAlert(int item);
+    SDL_Point alertOffset(const OriginalDialog &dialog) const;
     void openTimeDialog();
     void acceptTextDialog();
     void handleTextKey(SDL_Keycode, SDL_Keymod);
@@ -207,6 +208,7 @@ class Application {
     void lichessJoinGame(const std::string &id, const std::string &color,
                          const std::string &opponent);
     void lichessLeaveGame();
+    void showPuzzleAlert(const std::string &value);
     void updateLichessPuzzle();
 
     // Lobby (LichessLobbyUI.cpp).

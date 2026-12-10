@@ -224,7 +224,7 @@ void Application::lichessMenuAction(int item) {
         return;
     case kLichessPuzzle: {
         const bool signedIn = lichess.connection.connected;
-        showAlert("Fetching a Lichess puzzle. Press OK to cancel.");
+        showPuzzleAlert("Fetching a Lichess puzzle. Press OK to cancel.");
         ui.confirmAction = kFetchingPuzzle;
         lichess.fetchingPuzzle = signedIn ? LichessState::PuzzleFetch::account
                                          : LichessState::PuzzleFetch::guest;
@@ -437,19 +437,19 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         if (signedIn && !lichess.connection.connected)
             return;
         if (signedIn && (incoming.status == 401 || incoming.status == 403)) {
-            showAlert("Reconnect with a Lichess token that has puzzle:read and puzzle:write.");
+            showPuzzleAlert("Reconnect with a Lichess token that has puzzle:read and puzzle:write.");
             return;
         }
         if (!ok) {
-            showAlert(incoming.status == 429 ? "Lichess asks to slow down. Try again in a minute."
-                                             : "Unable to fetch a Lichess puzzle: " +
-                                                   errorText(incoming));
+            showPuzzleAlert(incoming.status == 429
+                                ? "Lichess asks to slow down. Try again in a minute."
+                                : "Unable to fetch a Lichess puzzle: " + errorText(incoming));
             return;
         }
         auto json = Json::parse(incoming.body);
         auto puzzle = json ? parseLichessPuzzle(*json) : std::nullopt;
         if (!puzzle) {
-            showAlert("Lichess returned an unreadable puzzle position.");
+            showPuzzleAlert("Lichess returned an unreadable puzzle position.");
             return;
         }
         gameState.settings.whitePlayer = gameState.settings.blackPlayer = 0;
@@ -459,7 +459,7 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         lichess.puzzle = LichessState::PuzzleAttempt{std::move(puzzle->id),
                                                     std::move(puzzle->solution), signedIn};
         const char *side = puzzle->start.position.side ? " Black to move." : " White to move.";
-        showAlert(std::string(signedIn ? "Rated Lichess puzzle." : "Lichess puzzle.") + side);
+        showPuzzleAlert(std::string(signedIn ? "Rated Lichess puzzle." : "Lichess puzzle.") + side);
         return;
     }
     if (tag == "puzzle-result") {
@@ -467,7 +467,8 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
         if (id.empty() || quitting)
             return;
         if (incoming.status == 401 || incoming.status == 403) {
-            showAlert("Puzzle result could not be saved. Reconnect with a token with puzzle:write.");
+            showPuzzleAlert("Puzzle result could not be saved. Reconnect with a token with "
+                            "puzzle:write.");
             return;
         }
         auto json = ok ? Json::parse(incoming.body) : std::nullopt;
@@ -478,7 +479,7 @@ void Application::handleLichessMessage(const LichessMessage &incoming) {
                 }))
                 return;
         }
-        showAlert("Lichess did not confirm the puzzle result.");
+        showPuzzleAlert("Lichess did not confirm the puzzle result.");
         return;
     }
     if (incoming.status == 429) {
@@ -695,6 +696,11 @@ void Application::lichessJoinGame(const std::string &id, const std::string &colo
     lichess.openGameStream();
 }
 
+void Application::showPuzzleAlert(const std::string &value) {
+    showAlert(value);
+    ui.centerAlert = true;
+}
+
 void Application::updateLichessPuzzle() {
     auto &attempt = *lichess.puzzle;
     auto &session = gameState.session;
@@ -730,9 +736,9 @@ void Application::updateLichessPuzzle() {
     }
     if (solved) {
         lichess.puzzle.reset();
-        showAlert("Puzzle solved.");
+        showPuzzleAlert("Puzzle solved.");
     } else {
-        showAlert("Incorrect move. Try again.");
+        showPuzzleAlert("Incorrect move. Try again.");
     }
 }
 
