@@ -86,8 +86,12 @@ bool Application::menuItemEnabled(int m, int item) {
     if (lichess.game.active)
         return (m == 0 && item == 6) || (m == 2 && (item == 0 || (item == 1 && !ui.bothBoards))) ||
                (m == 4 && item == 0);
-    if (lichess.puzzle && (m == 1 || (m == 2 && item >= 2)))
-        return false;
+    if (lichess.puzzle) {
+        if (m == 1)
+            return item == 3 && gameState.session.past.size() == lichess.puzzle->nextMove;
+        if (m == 2 && item >= 2)
+            return false;
+    }
     if (computer.busy())
         return (m == 1 && item == 0) || (m == 0 && (item == 0 || item == 1 || item == 6)) ||
                (m == 2 && (item == 2 || item == 3 || item == 5 || item == 6));
@@ -194,9 +198,15 @@ void Application::performMenuAction(int m, int item) {
             gameState.session.computerRequested = true;
     }
     if (m == 1 && item == 3) {
-        gameState.hint.reset();
         gameState.session.selected = -1;
         gameState.session.computerRequested = false;
+        if (auto &puzzle = lichess.puzzle) {
+            puzzle->usedHint = true;
+            gameState.hint = puzzle->solution[puzzle->nextMove];
+            gameState.hintStarted = SDL_GetTicks();
+            return;
+        }
+        gameState.hint.reset();
         computer.start(gameState.session.game, gameState.session.past,
                        gameState.session.bookEligible, gameState.settings.level,
                        timeControl::searchSeconds(&gameState.thinkingTime), true);
@@ -301,6 +311,9 @@ bool Application::menuVisible(int index) const {
 }
 
 const char *Application::menuLabel(int menu, int item, const char *label) const {
+    if (menu == 1 && item == 3 && lichess.puzzle)
+        return lichess.puzzle->syncResult && !lichess.puzzle->submitted ? "Show Hint (Unrated)"
+                                                                      : "Show Hint";
     if (menu == 2 && item == 0)
         return animation.soundEnabled ? "Turn Sound Off" : "Turn Sound On";
     if (menu == 2 && item == 1)

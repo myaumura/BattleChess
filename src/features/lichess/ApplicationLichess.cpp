@@ -730,7 +730,8 @@ void Application::updateLichessPuzzle() {
         attempt.submitted = true;
         lichess.pendingPuzzleResult = attempt.id;
         const std::string body = "{\"solutions\":[{\"id\":\"" + attempt.id + "\",\"win\":" +
-                                 (solved ? "true" : "false") + ",\"rated\":true}]}";
+                                 (solved ? "true" : "false") + ",\"rated\":" +
+                                 (attempt.usedHint ? "false" : "true") + "}]}";
         lichess.connection.request("puzzle-result", "POST", "/api/puzzle/batch/mix?nb=0", body,
                                    true, "application/json");
     }

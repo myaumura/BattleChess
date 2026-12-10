@@ -546,6 +546,11 @@ void Application::LichessChecks::checkPuzzleFetch() {
     app.syncAnimation();
     app.animation.cancel();
 
+    app.performMenuAction(1, 3);
+    if (!app.gameState.hint || app.gameState.hint->from != 0x04 ||
+        app.gameState.hint->to != 0x13 || app.computer.busy() || session.past.size() != 2)
+        fail("a guest hint shows the next puzzle move without playing it");
+
     play(0x04, 0x15); // e1f2, a legal move outside the solution
     if (!app.ui.alertId || app.ui.message.find("Incorrect move") == std::string::npos ||
         position.side != 0 || position.board[0x04].piece != 1 || position.board[0x15].piece ||
@@ -624,6 +629,19 @@ void Application::LichessChecks::checkPuzzleResults() {
         fail("retrying after a wrong move cannot submit a second result");
     app.dismissAlert(1);
 
+    load("ghi56");
+    app.performMenuAction(1, 3);
+    if (!app.gameState.hint || app.gameState.hint->from != 0x14 ||
+        app.gameState.hint->to != 0x34)
+        fail("a signed-in puzzle shows the same solution hint");
+    play(0x14, 0x34);
+    app.syncAnimation();
+    app.animation.cancel();
+    play(0x06, 0x25);
+    if (!sent(path + R"({"solutions":[{"id":"ghi56","win":true,"rated":false}]})"))
+        fail("a hinted solve syncs as an unrated result");
+    reply("puzzle-result", 200, R"({"rounds":[{"id":"ghi56","win":true,"ratingDiff":0}]})");
+    app.dismissAlert(1);
 }
 
 void Application::checkLichess(const fs::path &directory) {

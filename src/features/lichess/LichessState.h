@@ -57,6 +57,7 @@ struct LichessState {
         bool syncResult = false;
         size_t nextMove = 0;
         bool submitted = false;
+        bool usedHint = false;
     };
     std::optional<PuzzleAttempt> puzzle;
     std::string pendingPuzzleResult;

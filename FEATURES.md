@@ -4,7 +4,7 @@ BattleChess runs the recovered 1991 Macintosh game logic in a C++17 application 
 
 Turn on **View → Show Legal Moves** to see a selected piece's legal destinations in either board view. Dots mark moves to empty squares, and rings mark captures, including en passant. The setting is off by default. Press Escape to clear the selection.
 
-**Lichess → Load Puzzle…** replaces the current local board with a tactical position. BattleChess plays the puzzle reply after a correct move and takes back an incorrect move so you can try again. Signed-in attempts submit one rated result after the first wrong move or a clean solve. Guest attempts stay local.
+**Lichess → Load Puzzle…** replaces the current local board with a tactical position. BattleChess plays the puzzle reply after a correct move and takes back an incorrect move so you can try again. **Move → Show Hint** highlights the next move's starting and destination squares. Signed-in attempts submit one result after the first wrong move or a clean solve. Using a hint before that result makes it unrated. Guest attempts stay local.
 
 Puzzle sync uses the `puzzle:read` and `puzzle:write` token scopes. If your token predates puzzle sync, use **Lichess → Forget Lichess Token**, then reconnect with a newly created token. If you connect through `BC_LICHESS_TOKEN`, replace the token there.
 
